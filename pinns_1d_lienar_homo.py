@@ -6,6 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd  
 from params import WaveParams1D
+from plane_wave_FD_solver import load_solution_data
 
 class FCN(nn.Module):
     def __init__(self, N_INPUT=2, N_OUTPUT=3, N_HIDDEN=64, N_LAYERS=6):
@@ -39,6 +40,12 @@ class WavePropagationModel1D:
         self.param = params
 
     def residuals(self, x, u, p, rho, t):
+        '''calculte the reisudals of the PDE system:
+            r1 = du/dt + (1/rho0) * dp/dx - S_F
+            r2 = drho/dt + (2*rho + rho0) * du/dx + u * drho/dx - S_M
+            r3 = p - c0^2 * (rho + d * d(rho)/dx + (BonA/2) * (rho^2)/rho0 - L*rho)
+            L = tau * d/dt(-Delta)^(y/2 - 1) + eta * (-Delta)^((y+1)/2 - 1)
+        '''
         dudt   = autograd.grad(u, t, torch.ones_like(u),   create_graph=True)[0]
         drhodt = autograd.grad(rho, t, torch.ones_like(rho), create_graph=True)[0]
 
@@ -60,8 +67,8 @@ class WavePropagationModel1D:
         else:
             L = torch.zeros_like(u)
 
-        SF_val = self.S_F(x,t)
-        SM_val = self.S_M(x,t)
+        SF_val = self.S_F(x, t, self.param.source_freq)
+        SM_val = self.S_M(x, t)
 
         r1 = dudt + (1.0/self.param.rho0) * grad_p - SF_val 
         r2 = drhodt + (2*rho+self.param.rho0) * div_u + u*div_rho - SM_val
@@ -69,8 +76,14 @@ class WavePropagationModel1D:
 
         return r1, r2, r3
 
-    def S_F(self, x, t):
-        return 50 * torch.exp(-200 * (x-0.5)**2) * torch.exp(-(t-0.001)**2 / (2*0.0001**2)) 
+    def S_F(self, x, t, source_freq):
+        x0 = 0.0
+        sigma = self.param.c0 / (20.0 * source_freq)
+
+        spatial = torch.exp(-(x - x0)**2 / (2.0 * sigma**2))
+        temporal = torch.sin(2.0 * torch.pi * source_freq * t)
+
+        return self.param.p0 * spatial * temporal
 
     def S_M(self, x, t):
         return torch.zeros_like(x)
@@ -91,111 +104,122 @@ class WavePropagationModel1D:
 if __name__ == "__main__":
     torch.manual_seed(123)
 
-Nt, T = 300, 1
-pinn = FCN(2,3,64,3)
-simulation = WavePropagationModel1D()
+    params = WaveParams1D()
+    pinn = FCN(2,3,64,3)
+    simulation = WavePropagationModel1D()
 
-try:
-    exact_data = pd.read_excel(f"data/1d_exact_Nt_{Nt}.xlsx")
-    p_exact_np = exact_data.values.flatten().reshape(-1, 1)
-    t_exact_np = np.linspace(0, T, Nt).reshape(-1, 1)
-except:
-    print("Warning: Could not load exact solution. Creating dummy data.")
-    t_exact_np = np.linspace(0, T, Nt).reshape(-1, 1)
-    p_exact_np = np.sin(2 * np.pi * t_exact_np) 
+    try:
+        exact_data = pd.read_excel(f"data/1d_exact_Nt_{params.Nt}_Nx_{params.Nx}.xlsx")
+        p_exact_np = exact_data.values.flatten().reshape(-1, 1)
+        t_exact_np = np.linspace(0, params.t_end, params.Nt).reshape(-1, 1)
+    except:
+        print("Warning: Could not load exact solution. Creating dummy data.")
+        t_exact_np = np.linspace(0, params.t_end, params.Nt).reshape(-1, 1)
+        p_exact_np = np.sin(2 * np.pi * t_exact_np) 
 
-t_test = torch.tensor(t_exact_np, dtype=torch.float32)
+    t_test = torch.tensor(t_exact_np, dtype=torch.float32)
 
-x_test = 0.5 * torch.ones_like(t_test)
-xt_test = torch.cat([x_test, t_test], dim=1)
+    x_test = 0.5 * torch.ones_like(t_test)
+    xt_test = torch.cat([x_test, t_test], dim=1)
 
-optimiser = torch.optim.Adam(pinn.parameters(),lr=1e-3)
+    optimiser = torch.optim.Adam(pinn.parameters(),lr=1e-3)
 
-# steps = 15001
-# interval = 5000
-steps = 1001
-interval = 500
-for i in range(steps):
-    optimiser.zero_grad()
+    # steps = 15001
+    # interval = 5000
+    steps = 1001
+    interval = 500
 
-    lambda1, lambda2 = 1e-1, 1e-4
+    N_sample = 500
+    N_sample_src = 500
 
-    # compute MSE_PDE
-    x_physics = torch.rand(500, 1, requires_grad=True)
-    t_physics = torch.rand(500, T, requires_grad=True)
-    xt_physics = torch.cat([x_physics, t_physics], dim=1)
+    for i in range(steps):
+        optimiser.zero_grad()
 
-    pred_physics = pinn(xt_physics)
-    u_physics   = pred_physics[:,0:1]
-    rho_physics = pred_physics[:,1:2]
-    p_physics   = pred_physics[:,2:3]
+        lambda1, lambda2 = 1e-1, 1e-4
 
-    # Residuals for physics points
-    r1_ph, r2_ph, r3_ph = simulation.residuals(x_physics, u_physics, p_physics, rho_physics, t_physics)
-    MSE_PDE = (r1_ph**2 + r2_ph**2 + r3_ph**2).mean()          
+        # compute MSE_PDE
+        x_physics = torch.rand(N_sample, 1, requires_grad=True)
+        t_physics = torch.rand(N_sample, 1, requires_grad=True) * params.t_end
+        xt_physics = torch.cat([x_physics, t_physics], dim=1)
 
-    # compute MSE_PDE at source points
-    x_src = 0.5 * torch.ones(100, 1, requires_grad=True) 
-    t_src = torch.rand(100,1, requires_grad=True)
-    xt_src = torch.cat([x_src, t_src], dim=1)
+        pred_physics = pinn(xt_physics)
+        u_physics   = pred_physics[:,0:1]
+        rho_physics = pred_physics[:,1:2]
+        p_physics   = pred_physics[:,2:3]
 
-    pred_src = pinn(xt_src)
-    u_src   = pred_src[:,0:1]
-    rho_src = pred_src[:,1:2]
-    p_src   = pred_src[:,2:3]
+        r1_ph, r2_ph, r3_ph = simulation.residuals(x_physics, u_physics, p_physics, rho_physics, t_physics)
+        MSE_PDE = (r1_ph**2 + r2_ph**2 + r3_ph**2).mean()          
 
-    r1_src, r2_src, r3_src = simulation.residuals(x_src, u_src, p_src, rho_src, t_src)
-    MSE_PDE_src = (r1_src**2 + r2_src**2 + r3_src**2).mean()  
+        # compute MSE_PDE at source points
+        # x_src = torch.zeros(N_sample_src, 1, requires_grad=True) 
+        x_src = torch.rand(N_sample_src, 1, requires_grad=True)* 0.0
+        t_src = torch.rand(N_sample_src, 1, requires_grad=True)* i/steps * params.t_end
+        xt_src = torch.cat([x_src, t_src], dim=1)
 
-    # compute MSE_S
-    # Source region should focus around x=0.5
-    # x_s = 0.5 + 0.1 * (torch.rand(500, 1, requires_grad=True) - 0.5)  # Random around x=0.5
-    # t_s = torch.rand(500,1, requires_grad=True)
-    # xt_s = torch.cat([x_s, t_s], dim=1)
-    # pred_s = pinn(xt_s)
-    # u_s   = pred_s[:,0:1]
-    # rho_s = pred_s[:,1:2]
-    # p_s   = pred_s[:,2:3]
+        pred_src = pinn(xt_src)
+        u_src   = pred_src[:,0:1]
+        rho_src = pred_src[:,1:2]
+        p_src   = pred_src[:,2:3]
 
-    # r1_s, r2_s, r3_s = simulation.residuals(x_s, u_s, p_s, rho_s, t_s)
-    # MSE_S = (r1_s**2 + r2_s**2 + r3_s**2).mean()
-    MSE_S = 0
+        r1_src, r2_src, r3_src = simulation.residuals(x_src, u_src, p_src, rho_src, t_src)
+        MSE_PDE_src = (r1_src**2 + r2_src**2 + r3_src**2).mean()  
 
-    # Add initial/boundary condition loss if needed
-    # Example: MSE_IC for initial conditions
-    
-    # backpropagate joint loss, take optimiser step
-    loss = lambda1*(MSE_PDE+MSE_PDE_src) + lambda2*MSE_S
-    loss.backward()
-    optimiser.step()
+        # compute MSE_S
+        x_fd, t_fd, p_fd, u_fd, rho_fd = load_solution_data(f"data/1d_FD_solution_Nx_{params.Nx}_Nt_{params.Nt}.h5")
 
-    # plot the result as training progresses
-    if i % interval == 0:
-        print(f"Step {i}, Loss: {loss.item():.6f}")
-        with torch.no_grad():
-            p_pred = pinn(xt_test)[:, 2:3]  # Get pressure predictions
-            
-        plt.figure(figsize=(8,4))
+        ix = torch.randint(0, params.Nx, (N_sample,))
+        it = torch.randint(0, params.Nt, (N_sample,))
+
+        x_d = torch.tensor(x_fd[ix], dtype=torch.float32).unsqueeze(1)
+        t_d = torch.tensor(t_fd[it], dtype=torch.float32).unsqueeze(1)
+        xt_d = torch.cat([x_d,t_d], dim=1)
+
+        u_d = torch.tensor(u_fd[it,ix], dtype=torch.float32).unsqueeze(1)
+        p_d = torch.tensor(p_fd[it,ix], dtype=torch.float32).unsqueeze(1)
+        rho_d = torch.tensor(rho_fd[it,ix], dtype=torch.float32).unsqueeze(1)
+
+        pred_d = pinn(xt_d)
+        u_pred   = pred_d[:,0:1]
+        rho_pred = pred_d[:,1:2]
+        p_pred   = pred_d[:,2:3]
+
+        MSE_S = ((u_pred-u_d)**2 + (p_pred-p_d)**2 + (rho_pred-rho_d)**2).mean()
         
-        # Plot training points
-        # plt.subplot(1, 2, 1)
-        # plt.scatter(t_physics.detach()[:,0],
-        #             torch.zeros_like(t_physics)[:,0], s=20, lw=0, color="green", alpha=0.6, label="Physics points")
-        # plt.scatter(t_s.detach()[:,0],
-        #             torch.zeros_like(t_s)[:,0], s=20, lw=0, color="red", alpha=0.6, label="Source points")
-        # plt.xlabel("Time")
-        # plt.ylabel("Position (dummy)")
-        # plt.legend()
-        # plt.title(f"Training points - Step {i}")
-        
-        # Plot solution
-        plt.subplot(1, 2, 2)
-        plt.plot(t_test[:,0], p_exact_np[:,0], label="Exact solution", color="grey", linewidth=0.5)
-        plt.plot(t_test[:,0], p_pred[:,0], label="PINN solution", color="green")
-        plt.xlabel("Time")
-        plt.ylabel("Pressure")
-        plt.legend()
-        plt.title(f"Pressure at x=0.5 - Step {i}")
-        
-        plt.tight_layout()
-        plt.show()
+        # loss = lambda1*(MSE_PDE + MSE_PDE_src) + lambda2*MSE_S
+        loss = MSE_PDE + MSE_PDE_src + MSE_S
+        loss.backward()
+        optimiser.step()
+
+        # plot the result as training progresses
+        if i % interval == 0:
+            print(f"Step {i}, Loss: {loss.item():.6f}")
+
+            x_plot = torch.tensor(x_fd, dtype=torch.float32).unsqueeze(1)
+            t_plot = torch.full_like(x_plot, params.t_end)
+            xt_plot = torch.cat([x_plot, t_plot], dim=1)
+
+            with torch.no_grad():
+                p_pred_x = pinn(xt_plot)[:, 2].cpu().numpy()
+
+            plt.figure(figsize=(8,4))
+
+            # plotting FD solution vs PINN solution
+            plt.subplot(1, 2, 1)
+            plt.plot(x_fd, p_fd[-1,:], label="FD solution", color="grey", linewidth=0.8)
+            plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
+            plt.xlabel("x")
+            plt.ylabel("Pressure")
+            plt.legend()
+            plt.title(f"FD vs PINN at Step {i}")
+
+            # plotting analytical solution vs PINN solution
+            plt.subplot(1, 2, 2)
+            plt.plot(x_fd, p_exact_np[:,0], label="Analytical solution", color="grey", linewidth=0.8)
+            plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
+            plt.xlabel("x")
+            plt.ylabel("Pressure")
+            plt.legend()
+            plt.title(f"Analytical vs PINN at Step {i}")
+
+            plt.tight_layout()
+            plt.show()
