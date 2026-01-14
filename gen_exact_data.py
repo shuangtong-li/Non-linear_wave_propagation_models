@@ -31,15 +31,12 @@ def mendousse(x, t, source_freq, p0, c0, rho0, BonA, alpha_0):
     goldberg_num = beta * mach_num * 2 * np.pi * source_freq / (c0 * alpha)
     p_mendousse = np.zeros_like(x, dtype=float)
 
-
     for i in range(len(x)):
         p_term1 = 0.0
         sum_term_contrib = 1.0
         n = 1
         p_prev = np.zeros(MOVING_AV)
-
         while (sum_term_contrib > CONVERGENCE_PERCENTAGE) or (n < MIN_NUM_SUM_TERMS):
-
             term = (
                 (-1)**(n + 1)
                 * n
@@ -49,13 +46,11 @@ def mendousse(x, t, source_freq, p0, c0, rho0, BonA, alpha_0):
             )
 
             p_term1 += term
-
             p_prev = np.roll(p_prev, 1)
             p_prev[0] = p_term1
 
             if p_term1 != 0:
                 sum_term_contrib = 100 * np.abs((p_term1 - np.mean(p_prev)) / p_term1)
-
             n += 1
 
         p_term2 = 0.0
@@ -64,7 +59,6 @@ def mendousse(x, t, source_freq, p0, c0, rho0, BonA, alpha_0):
         p_prev[:] = 0.0
 
         while (sum_term_contrib > CONVERGENCE_PERCENTAGE) or (n < MIN_NUM_SUM_TERMS):
-
             term = (
                 (-1)**n
                 * iv(n, goldberg_num / 2)
@@ -73,13 +67,11 @@ def mendousse(x, t, source_freq, p0, c0, rho0, BonA, alpha_0):
             )
 
             p_term2 += term
-
             p_prev = np.roll(p_prev, 1)
             p_prev[0] = p_term2
 
             if p_term2 != 0:
                 sum_term_contrib = 100 * np.abs((p_term2 - np.mean(p_prev)) / p_term2)
-
             n += 1
 
         if p_term1 != 0:
@@ -94,7 +86,7 @@ def func_mendousse(params: WaveParams1D = WaveParams1D()):
     """
     Compute Mendousse solution and save it to an Excel file.
     """
-
+    
     p_mendousse = mendousse(
         x=np.linspace(0,1,params.Nx),
         t=np.linspace(0,params.t_end,params.Nt),
@@ -105,7 +97,6 @@ def func_mendousse(params: WaveParams1D = WaveParams1D()):
         BonA=params.BonA,
         alpha_0=params.alpha_0
     )
-
     p_mendousse = np.atleast_2d(p_mendousse)
     column_names = [f"Point_{i+1}" for i in range(p_mendousse.shape[1])]
 

@@ -37,53 +37,46 @@ class FCN(nn.Module):
 
 class WavePropagationModel1D:
     def __init__(self, params: WaveParams1D = WaveParams1D()):
-        self.param = params
+        self.params = params
 
     def residuals(self, x, u, p, rho, t):
         '''calculte the reisudals of the PDE system:
-            r1 = du/dt + (1/rho0) * dp/dx - S_F
-            r2 = drho/dt + (2*rho + rho0) * du/dx + u * drho/dx - S_M
-            r3 = p - c0^2 * (rho + d * d(rho)/dx + (BonA/2) * (rho^2)/rho0 - L*rho)
-            L = tau * d/dt(-Delta)^(y/2 - 1) + eta * (-Delta)^((y+1)/2 - 1)
+            r1 = du/dt + (1/rho0) * div_p - S_F
+            r2 = drho/dt + (2*rho + rho0) * div_u + u * div_rho - S_M
+            r3 = p - c0^2 * (rho + d * div_rho + (BonA/2)*(rho^2)/rho0 - L*rho)
+            L = tau * d/dt(-Delta)^(y/2-1) + eta * (-Delta)^((y+1)/2 - 1)
         '''
         dudt   = autograd.grad(u, t, torch.ones_like(u),   create_graph=True)[0]
         drhodt = autograd.grad(rho, t, torch.ones_like(rho), create_graph=True)[0]
 
-        grad_p  = autograd.grad(p, x, torch.ones_like(p),   create_graph=True)[0]
+        dix_p  = autograd.grad(p, x, torch.ones_like(p),   create_graph=True)[0]
         div_u   = autograd.grad(u, x, torch.ones_like(u),   create_graph=True)[0]
         div_rho = autograd.grad(rho, x, torch.ones_like(rho), create_graph=True)[0]
 
         x1 = x.squeeze(-1)
         u1 = u.squeeze(-1)
 
-        if self.param.tau != 0.0 or  self.param.eta != 0.0:
-            lap_frac_y  = self._fractional_laplacian_1d(u1, x1, self.param.y/2 - 1)
-            lap_frac_y1 = self._fractional_laplacian_1d(u1, x1, (self.param.y+1)/2 - 1)
+        if self.params.tau != 0.0 or self.params.eta != 0.0:
+            lap_frac_y1  = self._fractional_laplacian_1d(u1, x1, self.params.y/2 - 1)
+            lap_frac_y2 = self._fractional_laplacian_1d(u1, x1, (self.params.y+1)/2 - 1)
             t1 = t.squeeze(-1)
-            L1 = self.param.tau * autograd.grad(lap_frac_y, t1,
-                                    torch.ones_like(lap_frac_y),
-                                    create_graph=True)[0] + self.param.eta * lap_frac_y1
+            L1 = (self.params.tau * autograd.grad(lap_frac_y1, t1, torch.ones_like(lap_frac_y1), create_graph=True)[0] 
+                  + self.params.eta * lap_frac_y2) # need to be fix
             L = L1.view(-1, 1)
         else:
             L = torch.zeros_like(u)
 
-        SF_val = self.S_F(x, t, self.param.source_freq)
+        SF_val = self.S_F(x, t)
         SM_val = self.S_M(x, t)
 
-        r1 = dudt + (1.0/self.param.rho0) * grad_p - SF_val 
-        r2 = drhodt + (2*rho+self.param.rho0) * div_u + u*div_rho - SM_val
-        r3 = p - self.param.c0**2 * (rho + self.param.d*div_rho + (self.param.BonA/2) * (rho**2)/self.param.rho0 - L*rho)
+        r1 = dudt + (1.0/self.params.rho0) * dix_p - SF_val 
+        r2 = drhodt + (2*rho+self.params.rho0) * div_u + u*div_rho - SM_val
+        r3 = p - self.params.c0**2 * (rho + self.params.d*div_rho + (self.params.BonA/2) * (rho**2)/self.params.rho0 - L*rho)
 
         return r1, r2, r3
 
-    def S_F(self, x, t, source_freq):
-        x0 = 0.0
-        sigma = self.param.c0 / (20.0 * source_freq)
-
-        spatial = torch.exp(-(x - x0)**2 / (2.0 * sigma**2))
-        temporal = torch.sin(2.0 * torch.pi * source_freq * t)
-
-        return self.param.p0 * spatial * temporal
+    def S_F(self, x, t):
+        return torch.sin(2.0 * torch.pi * self.params.source_freq * t) # add p0
 
     def S_M(self, x, t):
         return torch.zeros_like(x)
@@ -113,9 +106,7 @@ if __name__ == "__main__":
         p_exact_np = exact_data.values.flatten().reshape(-1, 1)
         t_exact_np = np.linspace(0, params.t_end, params.Nt).reshape(-1, 1)
     except:
-        print("Warning: Could not load exact solution. Creating dummy data.")
-        t_exact_np = np.linspace(0, params.t_end, params.Nt).reshape(-1, 1)
-        p_exact_np = np.sin(2 * np.pi * t_exact_np) 
+        print("Warning: Could not load exact solution.") 
 
     t_test = torch.tensor(t_exact_np, dtype=torch.float32)
 
@@ -135,11 +126,11 @@ if __name__ == "__main__":
     for i in range(steps):
         optimiser.zero_grad()
 
-        lambda1, lambda2 = 1e-1, 1e-4
+        lambda1, lambda2 = 1e-1, 1e-4 # need to be fix
 
         # compute MSE_PDE
         x_physics = torch.rand(N_sample, 1, requires_grad=True)
-        t_physics = torch.rand(N_sample, 1, requires_grad=True) * params.t_end
+        t_physics = torch.rand(N_sample, 1, requires_grad=True) * i/steps * params.t_end  # times i/steps for curriculum learning
         xt_physics = torch.cat([x_physics, t_physics], dim=1)
 
         pred_physics = pinn(xt_physics)
