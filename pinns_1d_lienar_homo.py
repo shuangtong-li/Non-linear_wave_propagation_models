@@ -76,7 +76,7 @@ class WavePropagationModel1D:
         return r1, r2, r3
 
     def S_F(self, x, t):
-        return torch.sin(2.0 * torch.pi * self.params.source_freq * t) # add p0
+        return self.params.p0 * torch.sin(2.0 * torch.pi * self.params.source_freq * t)
 
     def S_M(self, x, t):
         return torch.zeros_like(x)
