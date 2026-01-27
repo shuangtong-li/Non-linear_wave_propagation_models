@@ -31,7 +31,7 @@ source.p_mask = zeros(Nx, 1);
 source.p_mask(source_pos) = 1;
 
 %% sensor
-sensor.mask = zeros(Nx,1);
+sensor.mask = ones(Nx,1);
 x_px = wavelength_separation * points_per_wavelength;
 sensor.mask(source_pos + x_px) = 1;
 x = x_px * dx;
@@ -54,7 +54,7 @@ t_end = 25e-6;
 Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
 
-sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
+%sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
 source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 
 %% run the simulation
@@ -72,4 +72,8 @@ filename = sprintf('1d_kWave_Nx_%d_Nt_%d.mat', Nx, Nt);
 fullpath = fullfile(data_dir, filename);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');
-disp(['Saved file to ', fullpath]);
+disp(['Saved k-Wave results to ', fullpath]);
+
+%% mendousse
+t_axis = (0:(length(sensor_data) - 1)) .* dt; 
+func_mendousse(x * ones(size(t_axis)), t_axis, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)

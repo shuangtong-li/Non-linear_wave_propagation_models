@@ -163,13 +163,18 @@ def simulate_1d_wave_propagation(N_sample_pde=500, N_sample_src=500, N_sample_s=
 
         # x_fd, t_fd, p_fd, u_fd, rho_fd = load_solution_data(f"data/1d_FD_solution_Nx_{params.Nx}_Nt_{params.Nt}.h5")
         with h5py.File('data/1d_kWave_Nx_1520_Nt_10000.mat', 'r') as f:
-
             p_fd = np.array(f['sensor_data']['p'])
             u_fd = np.array(f['sensor_data']['ux'])
+            print(len(u_fd))
             rho_fd = np.array(f['sensor_data']['rho'])
             p_fd = p_fd.T  
             u_fd = u_fd.T
+            print(len(u_fd))
+            print(u_fd.size)
             rho_fd = rho_fd.T 
+        
+        x_fd = np.linspace(0, params.dx*(params.Nx-1), params.Nx)
+        t_fd = np.linspace(0, params.dt*(params.Nt-1), params.Nt)
 
         ix = torch.randint(0, params.Nx, (N_sample_s,))
         it = torch.randint(0, params.Nt, (N_sample_s,))
@@ -178,9 +183,9 @@ def simulate_1d_wave_propagation(N_sample_pde=500, N_sample_src=500, N_sample_s=
         t_d = torch.tensor(t_fd[it], dtype=torch.float32).unsqueeze(1)
         xt_d = torch.cat([x_d,t_d], dim=1)
 
-        u_d = torch.tensor(u_fd[it,ix], dtype=torch.float32).unsqueeze(1)
-        p_d = torch.tensor(p_fd[it,ix], dtype=torch.float32).unsqueeze(1)
-        rho_d = torch.tensor(rho_fd[it,ix], dtype=torch.float32).unsqueeze(1)
+        u_d = torch.tensor(u_fd[ix,it], dtype=torch.float32).unsqueeze(1)
+        p_d = torch.tensor(p_fd[ix,it], dtype=torch.float32).unsqueeze(1)
+        rho_d = torch.tensor(rho_fd[ix,it], dtype=torch.float32).unsqueeze(1)
 
         pred_d = pinn(xt_d)
         u_pred   = pred_d[:,0:1]

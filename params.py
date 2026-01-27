@@ -43,7 +43,7 @@ class kWave1D:
     density: float = rho0
     alpha_power: int = 2
     alpha_coeff: float = alpha_0
-    f_max: float = min(sound_speed) / (2 * dx) 
+    f_max: float = sound_speed / (2 * dx) 
     # source
     source_pos = 10
     # p_mask = zeros(Nx, 1)

@@ -11,5 +11,5 @@ function func_mendousse(x, t, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)
     filename = sprintf('data\\1d_exact_Nt_%d_Nx_%d.xlsx', Nt, Nx);
     writetable(data_table, filename);
     
-    fprintf('Row vector saved to: %s\n', filename);
+    fprintf('Saved mendousse solution to %s\n', filename);
 end
