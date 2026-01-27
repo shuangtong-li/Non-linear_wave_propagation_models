@@ -25,12 +25,12 @@ clearvars;
 % =========================================================================
 % DEFINE SIMULATION PROPERTIES
 % =========================================================================
-% define the properties used in the simulation
+%% define the properties used in the simulation
 p0 = 10e6;                     % source pressure [Pa]
 c0 = 1500;                     % sound speed [m/s]
 rho0 = 1000;                   % density [kg/m^3]
 alpha_0 = 1e-6;                % absorption coefficient [dB/(MHz^2 cm)]
-sigma = 1e-6;                     % shock parameter
+sigma = 1e-6;                  % shock parameter
 source_freq = 1e6;             % frequency [Hz]
 points_per_wavelength = 100;   % number of grid points per wavelength at f0
 wavelength_separation = 15;    % separation between the source and detector
@@ -40,12 +40,15 @@ CFL = 0.25;                    % CFL number
 % =========================================================================
 % RUN SIMULATION
 % =========================================================================
+%% grid
 % compute grid spacing 
 dx = c0 / (points_per_wavelength * source_freq);            % [m]
 % compute grid size 
 Nx = wavelength_separation * points_per_wavelength + 20;    % [grid points]
 % create the computational grid
 kgrid = kWaveGrid(Nx, dx);
+
+%% medium
 % assign the properties of the propagation medium
 medium.sound_speed = c0;
 medium.density = rho0;
@@ -53,15 +56,21 @@ medium.alpha_power = 2;
 medium.alpha_coeff = alpha_0;
 % extract the maximum frequency supported by the grid
 f_max = min(medium.sound_speed) / (2 * dx);     % [Hz]
+
+%% source
 % define a single source element
 source_pos = 10;
 source.p_mask = zeros(Nx, 1);
 source.p_mask(source_pos) = 1;
+
+%% sensor
 % define a single sensor position an integer number of wavelengths away
 sensor.mask = zeros(Nx, 1);
 x_px = wavelength_separation * points_per_wavelength;
 sensor.mask(source_pos + x_px) = 1;
 x = x_px * dx;
+
+%% nonlinearity coefficient
 % compute the nonlinearity coefficient required to give the correct shock
 % parameter
 mach_num = p0 / (rho0 * c0.^2);
@@ -71,6 +80,8 @@ medium.BonA = BonA;
 % set the simulation options
 input_args = {'PlotFreq', 20, 'PlotScale', [-1, 1] * p0 * 1.05, ...
     'PMLInside', false, 'PMLSize', pml_size, 'PMLAlpha', pml_alpha};
+
+%% time
 % compute points per temporal period
 points_per_period = round(points_per_wavelength / CFL);
 % compute corresponding time spacing
@@ -83,11 +94,13 @@ kgrid.setTime(Nt, dt);
 sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
 % create the source term
 source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
-% run the simulation
+
+%% run the simulation
 sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 % create time axis for mendousse solution
 t_axis = (0:(length(sensor_data) - 1)) .* dt; 
 % compute mendousse solution for comparison
+% disp_mendousse_params(x * ones(size(t_axis)), t_axis, source_freq, p0, c0, rho0, BonA, alpha_0)
 p_mendousse = mendousse(x * ones(size(t_axis)), t_axis, source_freq, p0, c0, rho0, BonA, alpha_0);
 % get the amplitude spectra
 [f, as_mendousse] = spect(p_mendousse, 1/dt);

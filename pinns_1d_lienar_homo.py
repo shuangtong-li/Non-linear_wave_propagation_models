@@ -5,7 +5,8 @@ import torch.autograd as autograd
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd  
-from params import WaveParams1D
+import h5py
+from params import WaveParams1D, kWave1D
 from plane_wave_FD_solver import load_solution_data
 
 class FCN(nn.Module):
@@ -36,7 +37,7 @@ class FCN(nn.Module):
         return u, rho, p
 
 class WavePropagationModel1D:
-    def __init__(self, params: WaveParams1D = WaveParams1D()):
+    def __init__(self, params: kWave1D = kWave1D()):
         self.params = params
 
     def residuals(self, x, u, p, rho, t):
@@ -94,12 +95,17 @@ class WavePropagationModel1D:
         
         return f_frac
     
-if __name__ == "__main__":
+def simulate_1d_wave_propagation(N_sample_pde=500, N_sample_src=500, N_sample_s=500, test=True, t_trial=None, x_trial=None):
     torch.manual_seed(123)
 
-    params = WaveParams1D()
+    params = kWave1D()
     pinn = FCN(2,3,64,3)
-    simulation = WavePropagationModel1D()
+    simulation = WavePropagationModel1D(params)
+
+    if t_trial == None and x_trial == None:
+        t_trial = params.t_end
+    elif t_trial != None and x_trial != None:
+        print("please specify either t_trial or x_trial, not both.")
 
     try:
         exact_data = pd.read_excel(f"data/1d_exact_Nt_{params.Nt}_Nx_{params.Nx}.xlsx")
@@ -109,28 +115,26 @@ if __name__ == "__main__":
         print("Warning: Could not load exact solution.") 
 
     t_test = torch.tensor(t_exact_np, dtype=torch.float32)
-
     x_test = 0.5 * torch.ones_like(t_test)
     xt_test = torch.cat([x_test, t_test], dim=1)
 
     optimiser = torch.optim.Adam(pinn.parameters(),lr=1e-3)
 
-    # steps = 15001
-    # interval = 5000
-    steps = 1001
-    interval = 500
-
-    N_sample = 500
-    N_sample_src = 500
-
+    if test:
+        steps = 1001
+        interval = 500
+    else:
+        steps = 15001
+        interval = 5000
+    
     for i in range(steps):
         optimiser.zero_grad()
 
         lambda1, lambda2 = 1e-1, 1e-4 # need to be fix
 
         # compute MSE_PDE
-        x_physics = torch.rand(N_sample, 1, requires_grad=True)
-        t_physics = torch.rand(N_sample, 1, requires_grad=True) * i/steps * params.t_end  # times i/steps for curriculum learning
+        x_physics = torch.rand(N_sample_pde, 1, requires_grad=True)
+        t_physics = torch.rand(N_sample_pde, 1, requires_grad=True) * i/steps * params.t_end  # times i/steps for curriculum learning
         xt_physics = torch.cat([x_physics, t_physics], dim=1)
 
         pred_physics = pinn(xt_physics)
@@ -156,10 +160,19 @@ if __name__ == "__main__":
         MSE_PDE_src = (r1_src**2 + r2_src**2 + r3_src**2).mean()  
 
         # compute MSE_S
-        x_fd, t_fd, p_fd, u_fd, rho_fd = load_solution_data(f"data/1d_FD_solution_Nx_{params.Nx}_Nt_{params.Nt}.h5")
 
-        ix = torch.randint(0, params.Nx, (N_sample,))
-        it = torch.randint(0, params.Nt, (N_sample,))
+        # x_fd, t_fd, p_fd, u_fd, rho_fd = load_solution_data(f"data/1d_FD_solution_Nx_{params.Nx}_Nt_{params.Nt}.h5")
+        with h5py.File('data/1d_kWave_Nx_1520_Nt_10000.mat', 'r') as f:
+
+            p_fd = np.array(f['sensor_data']['p'])
+            u_fd = np.array(f['sensor_data']['ux'])
+            rho_fd = np.array(f['sensor_data']['rho'])
+            p_fd = p_fd.T  
+            u_fd = u_fd.T
+            rho_fd = rho_fd.T 
+
+        ix = torch.randint(0, params.Nx, (N_sample_s,))
+        it = torch.randint(0, params.Nt, (N_sample_s,))
 
         x_d = torch.tensor(x_fd[ix], dtype=torch.float32).unsqueeze(1)
         t_d = torch.tensor(t_fd[it], dtype=torch.float32).unsqueeze(1)
@@ -184,33 +197,76 @@ if __name__ == "__main__":
         # plot the result as training progresses
         if i % interval == 0:
             print(f"Step {i}, Loss: {loss.item():.6f}")
+            
+            if t_trial != None:
+                x_plot = torch.tensor(x_fd, dtype=torch.float32).unsqueeze(1)
+                t_plot = torch.full_like(x_plot, float(t_trial))
+                xt_plot = torch.cat([x_plot, t_plot], dim=1)
 
-            x_plot = torch.tensor(x_fd, dtype=torch.float32).unsqueeze(1)
-            t_plot = torch.full_like(x_plot, params.t_end)
-            xt_plot = torch.cat([x_plot, t_plot], dim=1)
+                with torch.no_grad():
+                    pred_plot = pinn(xt_plot)
+                    p_pred_x = pred_plot[:, 2].cpu().numpy()
 
-            with torch.no_grad():
-                p_pred_x = pinn(xt_plot)[:, 2].cpu().numpy()
+                plt.figure(figsize=(8,4))
 
-            plt.figure(figsize=(8,4))
+                # plotting FD solution vs PINN solution at t = t_trial
+                plt.subplot(1, 2, 1)
+                plt.plot(x_fd, p_fd[-1,:], label="FD solution", color="grey", linewidth=0.8)
+                plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
+                plt.xlabel("x")
+                plt.ylabel("Pressure")
+                plt.legend()
+                plt.title(f"FD vs PINN at Step {i}, t={t_trial:.2e} s")
 
-            # plotting FD solution vs PINN solution
-            plt.subplot(1, 2, 1)
-            plt.plot(x_fd, p_fd[-1,:], label="FD solution", color="grey", linewidth=0.8)
-            plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
-            plt.xlabel("x")
-            plt.ylabel("Pressure")
-            plt.legend()
-            plt.title(f"FD vs PINN at Step {i}")
+                # plotting analytical solution vs PINN solution at t = t_trial
+                plt.subplot(1, 2, 2)
+                plt.plot(x_fd, p_exact_np[:,0], label="Analytical solution", color="grey", linewidth=0.8)
+                plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
+                plt.xlabel("x")
+                plt.ylabel("Pressure")
+                plt.legend()
+                plt.title(f"Analytical vs PINN at Step {i}, t={t_trial:.2e} s")
 
-            # plotting analytical solution vs PINN solution
-            plt.subplot(1, 2, 2)
-            plt.plot(x_fd, p_exact_np[:,0], label="Analytical solution", color="grey", linewidth=0.8)
-            plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
-            plt.xlabel("x")
-            plt.ylabel("Pressure")
-            plt.legend()
-            plt.title(f"Analytical vs PINN at Step {i}")
+                plt.tight_layout()
+                plt.show()
 
-            plt.tight_layout()
-            plt.show()
+            else:
+                t_plot = torch.tensor(t_fd, dtype=torch.float32).unsqueeze(1)
+                x_plot = torch.full_like(t_plot, float(x_trial))
+
+                xt_plot = torch.cat([x_plot, t_plot], dim=1)
+
+                with torch.no_grad():
+                    pred_plot = pinn(xt_plot)
+                    p_pred_t = pred_plot[:, 2].cpu().numpy()
+
+                ix = int(x_trial * (params.Nx - 1))
+                p_fd_line = p_fd[:, ix]
+
+                plt.figure(figsize=(8,4))
+
+                # plotting FD solution vs PINN solution at x = x_trial
+                plt.subplot(1, 2, 1)
+
+                plt.plot(t_fd, p_fd_line, label="FD solution", color="grey", linewidth=0.8)
+                plt.plot(t_fd, p_pred_t, label="PINN solution", color="green", linewidth=0.8)
+                plt.xlabel("t")
+                plt.ylabel("Pressure")
+                plt.legend()
+                plt.title(f"FD vs PINN at Step {i}, x={x_trial:.2f} m")
+
+                # plotting analytical solution vs PINN solution at x = x_trial
+                plt.subplot(1, 2, 2)
+                plt.plot(t_fd, p_exact_np[:,0], label="Analytical solution", color="grey", linewidth=0.8)
+                plt.plot(t_fd, p_pred_t, label="PINN solution", color="green", linewidth=0.8)
+                plt.xlabel("t")
+                plt.ylabel("Pressure")
+                plt.legend()
+                plt.title(f"Analytical vs PINN at Step {i}, x={x_trial:.2f} m")
+
+                plt.tight_layout()
+                plt.show()
+
+if __name__ == "__main__":
+    simulate_1d_wave_propagation(x_trial=0)
+    
