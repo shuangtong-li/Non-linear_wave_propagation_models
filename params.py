@@ -46,7 +46,7 @@ class kWave1D:
     alpha_coeff: float = alpha_0
     f_max: float = sound_speed / (2 * dx) 
     # source
-    source_pos = 10
+    source_pos: int = 10
     # p_mask = zeros(Nx, 1)
     # p_mask(source_pos) = 1
     # sensor
