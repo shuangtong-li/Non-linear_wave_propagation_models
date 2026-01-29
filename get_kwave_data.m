@@ -7,7 +7,7 @@ rho0 = 1000;
 alpha_0 = 1e-6;
 sigma = 1e-6;
 source_freq = 1e6;
-points_per_wavelength = 100;
+points_per_wavelength = 3;
 wavelength_separation = 15;
 pml_size = 80;
 pml_alpha = 1.5;
@@ -60,6 +60,11 @@ source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 %% run the simulation
 sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 
+%% mendousse
+%t_axis = (0:(length(sensor_data) - 1)) .* dt; 
+%disp(t_axis)
+%func_mendousse(x * ones(size(t_axis)), t_axis, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)
+
 %% save manually
 sensor_data.rho = rho0 + sensor_data.p / c0^2;   % add rho
 
@@ -68,12 +73,8 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-filename = sprintf('1d_kWave_Nx_%d_Nt_%d.mat', Nx, Nt);
+filename = sprintf('1d_kWave_Nt_%d_Nx_%d.mat', Nt, Nx);
 fullpath = fullfile(data_dir, filename);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');
 disp(['Saved k-Wave results to ', fullpath]);
-
-%% mendousse
-t_axis = (0:(length(sensor_data) - 1)) .* dt; 
-func_mendousse(x * ones(size(t_axis)), t_axis, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)

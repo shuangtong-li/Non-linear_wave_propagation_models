@@ -7,7 +7,7 @@ rho0 = 1000;
 alpha_0 = 1e-6;
 sigma = 1e-6;
 source_freq = 1e6;
-points_per_wavelength = 100;
+points_per_wavelength = 3;
 wavelength_separation = 15;
 pml_size = 80;
 pml_alpha = 1.5;
@@ -52,7 +52,7 @@ t_end = 25e-6;
 Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
 
-sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
+%sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
 source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 
 %% mendousse

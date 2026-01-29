@@ -106,9 +106,8 @@ p_mendousse = mendousse(x * ones(size(t_axis)), t_axis, source_freq, p0, c0, rho
 [f, as_mendousse] = spect(p_mendousse, 1/dt);
 f = f * 1e-6;
 as_kspace = spect(sensor_data, 1/dt);
-% =========================================================================
-% VISUALISATION
-% =========================================================================
+
+%% VISUALISATION
 % plot the time series
 figure; 
 subplot(2, 1, 1);

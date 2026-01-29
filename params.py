@@ -1,28 +1,29 @@
 from dataclasses import dataclass
+from numpy import pi
 
-from numpy import pi, zeros
+# @dataclass
+# class WaveParams1D:
+#     '''based on coeficients in the pde system'''
+#     # physical parmeters
+#     p0: float = 10e6
+#     c0: float = 1500.0
+#     rho0: float = 1000.0
+#     source_freq: float = 1e6
+#     alpha_0: float = 1e-6   # absorption coefficient
+#     sigma: float = 1e-6     # shock parameter
 
-@dataclass
-class WaveParams1D:
-    # physical parmeters
-    p0: float = 10e6
-    c0: float = 1500.0
-    rho0: float = 1000.0
-    source_freq: float = 1e6
-    alpha_0: float = 1e-6   # absorption coefficient
-    sigma: float = 1e-6     # shock parameter
-
-    BonA: float = 1.0
-    tau: float = 0.0
-    eta: float = 0.0
-    d: float = 0.0
-    y: float = 1.0
-    Nx: int = 1200
-    Nt: int = 1200
-    t_end: float = 25e-6
+#     BonA: float = 1.0
+#     tau: float = 0.0
+#     eta: float = 0.0
+#     d: float = 0.0
+#     y: float = 1.0
+#     Nx: int = 1200
+#     Nt: int = 1200
+#     t_end: float = 25e-6
 
 @dataclass
 class kWave1D:
+    '''based on the k-wave example'''
     # parameters
     p0: float = 10e6                     # source pressure [Pa]
     c0: float = 1500                     # sound speed [m/s]
@@ -30,7 +31,7 @@ class kWave1D:
     alpha_0: float = 1e-6                # absorption coefficient [dB/(MHz^2 cm)]
     sigma: float = 1e-6                  # shock parameter
     source_freq: float = 1e6             # frequency [Hz]
-    points_per_wavelength: int = 100   # number of grid points per wavelength at f0
+    points_per_wavelength: int = 3   # number of grid points per wavelength at f0
     wavelength_separation: int = 15    # separation between the source and detector
     pml_size: int = 80                 # PML size
     pml_alpha: float = 1.5               # PML absorption coefficient [Np/grid point]
