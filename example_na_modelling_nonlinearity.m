@@ -26,7 +26,7 @@ clearvars;
 % DEFINE SIMULATION PROPERTIES
 % =========================================================================
 %% define the properties used in the simulation
-p0 = 10e6;                     % source pressure [Pa]
+p0 = 1e-6;                     % source pressure [Pa]
 c0 = 1500;                     % sound speed [m/s]
 rho0 = 1000;                   % density [kg/m^3]
 alpha_0 = 1e-6;                % absorption coefficient [dB/(MHz^2 cm)]

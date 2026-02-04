@@ -1,7 +1,7 @@
 clearvars;
 
 %% parameters
-p0 = 10e6;
+p0 = 1e-6;
 c0 = 1500;
 rho0 = 1000;
 alpha_0 = 1e-6;

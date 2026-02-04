@@ -25,7 +25,7 @@ from numpy import pi
 class kWave1D:
     '''based on the k-wave example'''
     # parameters
-    p0: float = 10e6                     # source pressure [Pa]
+    p0: float = 1e-6                     # source pressure [Pa]
     c0: float = 1500                     # sound speed [m/s]
     rho0: float = 1000                   # density [kg/m^3]
     alpha_0: float = 1e-6                # absorption coefficient [dB/(MHz^2 cm)]
