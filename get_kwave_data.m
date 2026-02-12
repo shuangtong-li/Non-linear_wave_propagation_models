@@ -65,8 +65,45 @@ sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 %disp(t_axis)
 %func_mendousse(x * ones(size(t_axis)), t_axis, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)
 
+%% reconstruct density from ∂ρ/∂t + ∂(ρ0u)/∂x = - ∂(ρu)/∂x
+u = sensor_data.ux; 
+p = sensor_data.p;
+
+[Nx, Nt] = size(u);
+
+rho = zeros(Nx, Nt);
+for n = 2:Nt-1
+    du_dt = (u(:,n+1) - u(:,n-1)) / (2*dt);
+    
+    dp_dx = zeros(Nx,1);
+    dp_dx(2:Nx-1) = (p(3:Nx,n) - p(1:Nx-2,n)) / (2*dx);
+    dp_dx(1) = (p(2,n) - p(1,n)) / dx;
+    dp_dx(Nx) = (p(Nx,n) - p(Nx-1,n)) / dx;
+    
+    u2 = u(:,n).^2;
+    du2_dx = zeros(Nx,1);
+    du2_dx(2:Nx-1) = (u2(3:Nx) - u2(1:Nx-2)) / (2*dx);
+    du2_dx(1) = (u2(2) - u2(1)) / dx;
+    du2_dx(Nx) = (u2(Nx) - u2(Nx-1)) / dx;
+    
+    small = 1e-12;
+    denom = du_dt;
+    denom(abs(denom) < small) = small;
+    
+    rho(:,n) = ...
+        (-rho0 .* du_dt ...
+        - dp_dx ...
+        - 0.5 * rho0 .* du2_dx) ...
+        ./ denom;
+end
+
+% boundary
+rho(:,1) = rho(:,2);
+rho(:,Nt) = rho(:,Nt-1);
+
+sensor_data.rho = rho;
+
 %% save manually
-sensor_data.rho = rho0 + sensor_data.p / c0^2;   % add rho
 
 data_dir = 'data';
 if ~exist(data_dir, 'dir')
