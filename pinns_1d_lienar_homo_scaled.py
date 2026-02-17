@@ -3,6 +3,8 @@ import torch.nn as nn
 import numpy as np
 import pandas as pd  
 import h5py
+import time
+
 from params import kWave1D
 from utils import plot_2d_fixed_t, plot_2d_fixed_x, plot_3d
 
@@ -69,7 +71,7 @@ class WavePropagationModel1D_scaled:
             f"data/1d_kWave_Nt_{self.params.Nt}_Nx_{self.params.Nx}.mat", "r") as f:
             self.p_fd = np.array(f["sensor_data"]["p"]).T
             self.u_fd = np.array(f["sensor_data"]["ux"]).T
-            self.rho_fd = np.array(f["sensor_data"]["rho"]).T
+            self.rho_fd = np.array(f["sensor_data"]["rhox"]).T
         
         assert self.p_fd.shape == (self.params.Nx, self.params.Nt), f"Unexpected p_fd shape: {self.p_fd.shape}"
         assert self.u_fd.shape == (self.params.Nx, self.params.Nt), f"Unexpected u_fd shape: {self.u_fd.shape}"
@@ -211,10 +213,15 @@ class WavePropagationModel1D_scaled:
         except:
             print("Warning: Could not load exact solution.")
 
-def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pde=500, N_sample_src=500, N_sample_s=500, test=True, t_trial=None, x_trial=None, lambda_PDE=1):
+def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pde=500, N_sample_src=500, N_sample_s=500, test=True, t_trial=None, x_trial=None, full_plot=True, lambda_PDE=1):
     '''
-    t_trial: the time step at which to plot the solution. 
-    x_trial: the spatial location at which to plot the solution. 
+    N_sample_pde: (int) the number of sampled points for computing MSE_PDE. 
+    N_sample_src: (int) the number of sampled points for computing MSE_PDE_src.
+    N_sample_s: (int) the number of sampled points for computing MSE_S (supervised learning).
+    test: (bool) whether to run a quick test or the full training.
+    t_trial: (float) the time step at which to plot the solution. 
+    x_trial: (float) the spatial location at which to plot the solution. 
+    lambda_PDE: (float) the hyperparameter for balancing two terms in the loss function.
     '''
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(123)
@@ -223,21 +230,73 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
     pinn = MultiOutputFFN(in_dim=2, n_freq=64, hidden=128, layers=4).to(device)
     simulation = WavePropagationModel1D_scaled(params)
 
-    if t_trial != None and x_trial != None: # if both are specified, raise error and plot the solution at the specified time
-        print("please specify either t_trial or x_trial, not both.")
-
     t_exact_np, p_exact_np = simulation.load_exact_data()
 
-    t_test = torch.tensor(t_exact_np, dtype=torch.float32)
-    x_test = 0.5 * torch.ones_like(t_test)
-    xt_test = torch.cat([x_test, t_test], dim=1)
+    def plot():
+        if t_trial is not None:
+            x_plot = torch.tensor(simulation.x_fd, dtype=torch.float32).unsqueeze(1)
+            t_plot = torch.full_like(x_plot, float(t_trial))
 
+            x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
+            xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+
+            with torch.no_grad():
+                pred_plot_hat = pinn(xt_plot_hat)
+                p_pred_x_hat = pred_plot_hat[:, 2].cpu().numpy()
+                p_pred_x = p_pred_x_hat * simulation.p_scale
+
+            it = int(np.argmin(np.abs(simulation.t_fd - float(t_trial))))
+            p_fd_line = simulation.p_fd[:, it]
+            
+            plot_2d_fixed_t(simulation.x_fd, p_pred_x, p_fd_line, i, it*params.dt)
+
+        if x_trial is not None:
+            t_plot = torch.tensor(simulation.t_fd, dtype=torch.float32).unsqueeze(1)
+            x_plot = torch.full_like(t_plot, float(x_trial))
+
+            x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
+            xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+
+            with torch.no_grad():
+                pred_plot_hat = pinn(xt_plot_hat)
+                p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+                p_pred_t = p_pred_t_hat * simulation.p_scale
+
+            ix = int(np.argmin(np.abs(simulation.x_fd - float(x_trial))))  
+            print(ix)          
+            p_fd_line = simulation.p_fd[ix, :] 
+
+            plot_2d_fixed_x(simulation.t_fd, p_pred_t, p_fd_line, i, ix*params.dx)
+        
+        if full_plot:
+            pinn.eval()
+            with torch.no_grad():
+                Xg, Tg = np.meshgrid(simulation.x_fd, simulation.t_fd, indexing="ij")
+                xt_full = torch.tensor(np.stack([Xg.ravel() / simulation.x_scale, Tg.ravel() / simulation.t_scale], axis=1), dtype=torch.float32, device=device)                
+                
+                pred = pinn(xt_full).cpu().numpy()
+
+                u_pred = pred[:, 0].reshape(params.Nx, params.Nt) * simulation.u_scale
+                rho_pred = pred[:, 1].reshape(params.Nx, params.Nt) * simulation.rho_scale
+                p_pred = pred[:, 2].reshape(params.Nx, params.Nt)
+
+                plot_3d(Xg, Tg, simulation.p_fd, p_pred, i, label='p')
+                plot_3d(Xg, Tg, simulation.u_fd, u_pred, i, label='u')
+                plot_3d(Xg, Tg, simulation.rho_fd, rho_pred, i, label='rho')
+
+            pinn.train()
+        
+        # comparing the PINN solution with the mendousse solution
+        
     optimiser = torch.optim.Adam(pinn.parameters(),lr=1e-3)
 
-    steps = 1501 if test else 15001
-    interval = 500 if test else 5000
+    steps = 1501 if test else 50001
+    interval = 500 if test else 10000
     
-    # training
+    # start training
+    start_time = time.time()
+
+    # first part of training (only MSE_S)
     for i in range(int(0.5*(steps-1))):
         optimiser.zero_grad()
 
@@ -255,63 +314,18 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
 
         # plot the result as training progresses
         if i % interval == 0:
+            end_time = time.time()
             print(
                 f"Step {i:5d} | "
+                f"Accumulated time used {end_time - start_time:.2f} seconds \n"
+                f"Total Loss {loss.item():.4e} | "
                 f"Loss on u {loss_u.item():.4e} | "
                 f"Loss on rho {loss_rho.item():.4e} | "
-                f"Loss on p {loss_p.item():.4e} | "
-                f"Total Loss {loss.item():.4e} "
-            )
-            
-            if t_trial != None and x_trial == None:
-                x_plot = torch.tensor(simulation.x_fd, dtype=torch.float32).unsqueeze(1)
-                t_plot = torch.full_like(x_plot, float(t_trial))
+                f"Loss on p {loss_p.item():.4e} "            
+                ) 
+            plot()
 
-                x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
-                xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
-
-                with torch.no_grad():
-                    pred_plot_hat = pinn(xt_plot_hat)
-                    p_pred_x_hat = pred_plot_hat[:, 2].cpu().numpy()
-                    p_pred_x = p_pred_x_hat * simulation.p_scale
-
-                plot_2d_fixed_t(simulation.x_fd, p_pred_x, simulation.p_exact_np, i, t_trial)
-
-            elif t_trial == None and x_trial != None:
-                t_plot = torch.tensor(simulation.t_fd, dtype=torch.float32).unsqueeze(1)
-                x_plot = torch.full_like(t_plot, float(x_trial))
-
-                x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
-                xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
-
-                with torch.no_grad():
-                    pred_plot_hat = pinn(xt_plot_hat)
-                    p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
-                    p_pred_t = p_pred_t_hat * simulation.p_scale
-
-                ix = int(x_trial * (params.Nx - 1))
-                p_fd_line = simulation.p_fd[ix, :] 
-
-                plot_2d_fixed_x(simulation.t_fd, p_pred_t, p_fd_line, i, x_trial)
-            
-            else: 
-                pinn.eval()
-                with torch.no_grad():
-                    Xg, Tg = np.meshgrid(simulation.x_fd, simulation.t_fd, indexing="ij")
-                    xt_full = torch.tensor(np.stack([Xg.ravel() / simulation.x_scale, Tg.ravel() / simulation.t_scale], axis=1), dtype=torch.float32, device=device)                
-                    
-                    pred = pinn(xt_full).cpu().numpy()
-
-                    u_pred = pred[:, 0].reshape(params.Nx, params.Nt) * simulation.u_scale
-                    rho_pred = pred[:, 1].reshape(params.Nx, params.Nt) * simulation.rho_scale
-                    p_pred = pred[:, 2].reshape(params.Nx, params.Nt)
-
-                    plot_3d(Xg, Tg, simulation.p_fd, p_pred, i, label='p')
-                    plot_3d(Xg, Tg, simulation.u_fd, u_pred, i, label='u')
-                    plot_3d(Xg, Tg, simulation.rho_fd, rho_pred, i, label='rho')
-
-                pinn.train()
-
+    # second part of training (MSE_S + MSE_PDE)
     for i in range(int(0.5*(steps-1)), steps):
         optimiser.zero_grad()
 
@@ -363,72 +377,25 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
 
         MSE_S = loss_u + loss_rho + loss_p
         
-        # loss = lambda1*(MSE_PDE + MSE_PDE_src) + lambda2*MSE_S
+        # total loss
         loss = lambda_PDE * (MSE_PDE + MSE_PDE_src) + MSE_S
-        # loss = MSE_S
         loss.backward()
         optimiser.step()
 
         # plot the result as training progresses
         if i % interval == 0:
+            end_time = time.time()
             print(
                 f"Step {i:5d} | "
+                f"Accumulated time used {end_time - start_time:.2f} seconds \n"
+                f"Total Loss {loss.item():.4e} | "
                 f"Loss on u {loss_u.item():.4e} | "
                 f"Loss on rho {loss_rho.item():.4e} | "
                 f"Loss on p {loss_p.item():.4e} | "
                 f"Loss on PDE {MSE_PDE.item():.4e} | "
-                f"Loss on PDE_src {MSE_PDE_src.item():.4e} | "
-                f"Total Loss {loss.item():.4e} "
+                f"Loss on PDE_src {MSE_PDE_src.item():.4e}  "
             )
-            
-            if t_trial != None and x_trial == None:
-                x_plot = torch.tensor(simulation.x_fd, dtype=torch.float32).unsqueeze(1)
-                t_plot = torch.full_like(x_plot, float(t_trial))
-
-                x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
-                xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
-
-                with torch.no_grad():
-                    pred_plot_hat = pinn(xt_plot_hat)
-                    p_pred_x_hat = pred_plot_hat[:, 2].cpu().numpy()
-                    p_pred_x = p_pred_x_hat * simulation.p_scale
-
-                plot_2d_fixed_t(simulation.x_fd, p_pred_x, simulation.p_exact_np, i, t_trial)
-
-            elif t_trial == None and x_trial != None:
-                t_plot = torch.tensor(simulation.t_fd, dtype=torch.float32).unsqueeze(1)
-                x_plot = torch.full_like(t_plot, float(x_trial))
-
-                x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
-                xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
-
-                with torch.no_grad():
-                    pred_plot_hat = pinn(xt_plot_hat)
-                    p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
-                    p_pred_t = p_pred_t_hat * simulation.p_scale
-
-                ix = int(x_trial * (params.Nx - 1))
-                p_fd_line = simulation.p_fd[ix, :] 
-
-                plot_2d_fixed_x(simulation.t_fd, p_pred_t, p_fd_line, i, x_trial)
-            
-            else: 
-                pinn.eval()
-                with torch.no_grad():
-                    Xg, Tg = np.meshgrid(simulation.x_fd, simulation.t_fd, indexing="ij")
-                    xt_full = torch.tensor(np.stack([Xg.ravel() / simulation.x_scale, Tg.ravel() / simulation.t_scale], axis=1), dtype=torch.float32, device=device)                
-                    
-                    pred = pinn(xt_full).cpu().numpy()
-
-                    u_pred = pred[:, 0].reshape(params.Nx, params.Nt) * simulation.u_scale
-                    rho_pred = pred[:, 1].reshape(params.Nx, params.Nt) * simulation.rho_scale
-                    p_pred = pred[:, 2].reshape(params.Nx, params.Nt)
-
-                    plot_3d(Xg, Tg, simulation.p_fd, p_pred, i, label='p')
-                    plot_3d(Xg, Tg, simulation.u_fd, u_pred, i, label='u')
-                    plot_3d(Xg, Tg, simulation.rho_fd, rho_pred, i, label='rho')
-
-                pinn.train()
+            plot()
 
 if __name__ == "__main__":
-    simulate_1d_wave_propagation_scaled(N_sample_s=2048, test=False)
+    simulate_1d_wave_propagation_scaled(N_sample_s=2048, test=True, t_trial=25e-6, x_trial=0.0045, full_plot=False, lambda_PDE=1)

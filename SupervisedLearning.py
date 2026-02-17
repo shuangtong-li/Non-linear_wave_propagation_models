@@ -53,7 +53,7 @@ def SupervisedLearning(params: kWave1D = kWave1D(), field: str = "p"):
         elif field == "u":
             data_fd = np.array(f["sensor_data"]["ux"]).T
         else:  # rho
-            data_fd = np.array(f["sensor_data"]["rho"]).T
+            data_fd = np.array(f["sensor_data"]["rhox"]).T
 
     x_fd = np.linspace(0, params.dx * (params.Nx - 1), params.Nx)
     t_fd = np.linspace(0, params.dt * (params.Nt - 1), params.Nt)
