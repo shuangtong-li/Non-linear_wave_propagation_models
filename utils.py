@@ -10,18 +10,18 @@ def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial):
     
     # plotting K-Wave solution vs PINN solution at x = x_trial
     plt.subplot(1, 2, 1)
-    plt.plot(t_fd, p_pred_t, label="PINN solution", color="green", linewidth=0.8)
-    plt.xlabel("t")
-    plt.ylabel("Pressure")
+    plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("t [s]")
+    plt.ylabel("Pressure [mPa]")
     plt.legend()
-    plt.title(f"K-Wave vs PINN at Step {i}, x={x_trial:.4f} m")
+    plt.title(f"PINN prediction at Step {i}, x={x_trial:.4f} m")
 
     # plotting analytical solution vs PINN solution at x = x_trial
     plt.subplot(1, 2, 2)
     plt.plot(t_fd, p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
-    plt.plot(t_fd, p_pred_t, label="PINN solution", color="green", linewidth=0.8)
-    plt.xlabel("t")
-    plt.ylabel("Pressure")
+    plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("t [s]")
+    plt.ylabel("Pressure [mPa]")
     plt.legend()
     plt.title(f"K-Wave vs PINN at Step {i}, x={x_trial:.4f} m")
 
@@ -33,24 +33,47 @@ def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial):
 
     # plotting K-Wave solution vs PINN solution at t = t_trial
     plt.subplot(1, 2, 1)
-    plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
-    plt.xlabel("x")
-    plt.ylabel("Pressure")
+    plt.plot(x_fd, p_pred_x, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("x [mm]")
+    plt.ylabel("Pressure [mPa]")
     plt.legend()
-    plt.title(f"K-Wave vs PINN at Step {i}, t={t_trial:.2e} s")
+    plt.title(f"PINN prediction at Step {i}, t={t_trial:.2e} s")
 
     # plotting analytical solution vs PINN solution at t = t_trial
     plt.subplot(1, 2, 2)
     plt.plot(x_fd, p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
-    plt.plot(x_fd, p_pred_x, label="PINN solution", color="green", linewidth=0.8)
-    plt.xlabel("x")
-    plt.ylabel("Pressure")
+    plt.plot(x_fd, p_pred_x, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("x [mm]")
+    plt.ylabel("Pressure [mPa]")
     plt.legend()
     plt.title(f"K-Wave vs PINN at Step {i}, t={t_trial:.2e} s")
 
     plt.tight_layout()
     plt.show()
-    
+
+def plot_2d_mendousse(xt_mendousse, p_pred_mendousse, p_mendousse_line, i):
+    plt.figure(figsize=(8,4))
+
+    # plotting K-Wave solution vs PINN solution at t = t_trial
+    plt.subplot(1, 2, 1)
+    plt.plot(xt_mendousse, p_pred_mendousse, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("Distance [mm]")
+    plt.ylabel("Pressure [mPa]")
+    plt.legend()
+    plt.title(f"PINN prediction at Step {i}")
+
+    # plotting analytical solution vs PINN solution at t = t_trial
+    plt.subplot(1, 2, 2)
+    plt.plot(xt_mendousse, p_mendousse_line, label="Mendousse solution", color="grey", linewidth=0.8)
+    plt.plot(xt_mendousse, p_pred_mendousse, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("Distance [mm]")
+    plt.ylabel("Pressure [mPa]")
+    plt.legend()
+    plt.title(f"Mendousse vs PINN at Step {i}")
+
+    plt.tight_layout()
+    plt.show()
+
 def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p'):
     fig = plt.figure(figsize=(14, 5))
 

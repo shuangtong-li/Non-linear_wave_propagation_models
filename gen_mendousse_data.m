@@ -1,17 +1,18 @@
 clearvars;
 
 %% parameters
-p0 = 1e-6;
-c0 = 1500;
-rho0 = 1000;
-alpha_0 = 1e-6;
-sigma = 1e-6;
-source_freq = 1e6;
-points_per_wavelength = 3;
-wavelength_separation = 15;
-pml_size = 80;
-pml_alpha = 1.5;
-CFL = 0.25;
+params = params();
+p0 = params.p0;
+c0 = params.c0;
+rho0 = params.rho0;
+alpha_0 = params.alpha_0;
+sigma = params.sigma;
+source_freq = params.source_freq;
+points_per_wavelength = params.points_per_wavelength;
+wavelength_separation = params.wavelength_separation;
+pml_size = params.pml_size;
+pml_alpha = params.pml_alpha;
+CFL = params.CFL;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
@@ -55,7 +56,13 @@ kgrid.setTime(Nt, dt);
 %sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
 source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 
-%% mendousse
+%% K-Wave simulation
 sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 t_axis = (0:(length(sensor_data) - 1)) .* dt; 
-func_mendousse(x * ones(size(t_axis)), t_axis, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)
+
+%% mendousse
+x_array = kgrid.x;   % spatial grid (Nx × 1)
+t_array = kgrid.t_array;  % time grid (1 × Nt)
+[X, T] = ndgrid(x_array, t_array);
+
+func_mendousse(x_array, t_array, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)

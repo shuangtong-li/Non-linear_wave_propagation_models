@@ -1,17 +1,18 @@
 clearvars;
 
 %% parameters
-p0 = 1e-6;
-c0 = 1500;
-rho0 = 1000;
-alpha_0 = 1e-6;
-sigma = 1e-6;
-source_freq = 1e6;
-points_per_wavelength = 3;
-wavelength_separation = 15;
-pml_size = 80;
-pml_alpha = 1.5;
-CFL = 0.25;
+params = params();
+p0 = params.p0;
+c0 = params.c0;
+rho0 = params.rho0;
+alpha_0 = params.alpha_0;
+sigma = params.sigma;
+source_freq = params.source_freq;
+points_per_wavelength = params.points_per_wavelength;
+wavelength_separation = params.wavelength_separation;
+pml_size = params.pml_size;
+pml_alpha = params.pml_alpha;
+CFL = params.CFL;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
@@ -31,13 +32,11 @@ source.p_mask = zeros(Nx, 1);
 source.p_mask(source_pos) = 1;
 
 %% sensor
-sensor.mask = ones(Nx,1);
+sensor.mask = ones(Nx,1); % record every spatial and time grid points
 x_px = wavelength_separation * points_per_wavelength;
-sensor.mask(source_pos + x_px) = 1;
 x = x_px * dx;
 
 sensor.record = {'p','u','rho'};
-%sensor.record = {'p','u'};
 
 %% nonlinearity
 mach_num = p0 / (rho0 * c0.^2);
