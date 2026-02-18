@@ -5,10 +5,21 @@ import os
 from scipy.io import loadmat
 import pandas as pd
 
+from params import LinearHomo1D
+
+def load_mendousse_data(params: LinearHomo1D):
+    try:
+        mendousse_data = pd.read_excel(f"data/1d_mendousse_Nt_{params.Nt}_Nx_{params.Nx}.xlsx")
+        p_mendousse = mendousse_data.values.flatten().reshape(-1, 1)
+        return p_mendousse
+    except:
+        print("Warning: Could not load mendousse solution.")
+
 def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial):
+    p_mendousse = load_mendousse_data(LinearHomo1D())
     plt.figure(figsize=(8,4))
     
-    # plotting K-Wave solution vs PINN solution at x = x_trial
+    # plotting PINN solution prediction at x = detector position (params.x)
     plt.subplot(1, 2, 1)
     plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
     plt.xlabel("t [s]")
@@ -16,10 +27,11 @@ def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial):
     plt.legend()
     plt.title(f"PINN prediction at Step {i}, x={x_trial:.4f} m")
 
-    # plotting analytical solution vs PINN solution at x = x_trial
+    # plotting mendousse solution, KWave solution vs PINN solution at detector position
     plt.subplot(1, 2, 2)
     plt.plot(t_fd, p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
     plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
+    plt.plot(t_fd, p_mendousse, label="Mendousse solution", color="blue", linewidth=0.8)
     plt.xlabel("t [s]")
     plt.ylabel("Pressure [mPa]")
     plt.legend()

@@ -57,11 +57,8 @@ kgrid.setTime(Nt, dt);
 source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 
 %% K-Wave simulation
-sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
-t_axis = (0:(length(sensor_data) - 1)) .* dt; 
+%sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 
 %% mendousse
-x_array = kgrid.x;   % spatial grid (Nx × 1)
-t_array = kgrid.t_array;  % time grid (1 × Nt)
-
-func_mendousse(x_array, t_array, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)
+t_axis = (0:Nt-1) .* dt; 
+func_mendousse(x * ones(size(t_axis)), t_axis, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)

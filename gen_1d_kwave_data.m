@@ -76,7 +76,7 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-filename = sprintf('1d_KWave_Nt_%d_Nx_%d.mat', Nt, Nx);
+filename = sprintf('1d_kWave_Nt_%d_Nx_%d.mat', Nt, Nx);
 fullpath = fullfile(data_dir, filename);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');
