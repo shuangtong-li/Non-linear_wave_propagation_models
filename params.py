@@ -22,8 +22,8 @@ from numpy import pi
 #     t_end: float = 25e-6
 
 @dataclass
-class kWave1D:
-    '''based on the k-wave example'''
+class LinearHomo1D:
+    '''based on K-Wave example 'example_na_modelling_nonlinearity.m' '''
     # parameters
     p0: float = 1e-6                     # source pressure [Pa]
     c0: float = 1500                     # sound speed [m/s]
@@ -31,26 +31,30 @@ class kWave1D:
     alpha_0: float = 1e-6                # absorption coefficient [dB/(MHz^2 cm)]
     sigma: float = 1e-6                  # shock parameter
     source_freq: float = 1e6             # frequency [Hz]
-    points_per_wavelength: int = 3   # number of grid points per wavelength at f0
-    wavelength_separation: int = 15    # separation between the source and detector
-    pml_size: int = 80                 # PML size
+    points_per_wavelength: int = 3       # number of grid points per wavelength at f0 [grid point]
+    wavelength_separation: int = 15      # separation (number of waves) between the source and detector
+    pml_size: int = 80                   # PML size
     pml_alpha: float = 1.5               # PML absorption coefficient [Np/grid point]
     CFL: float = 0.25                    # CFL number
+    
     # grid
-    dx: float = c0 / (points_per_wavelength * source_freq)
-    Nx: int = wavelength_separation * points_per_wavelength + 20
+    dx: float = c0 / (points_per_wavelength * source_freq)              # grid point spacing [m]
+    Nx: int = wavelength_separation * points_per_wavelength + 20        # number of grid points in the x direction (distance + 20) [grid point]
+
     # medium
     sound_speed: float = c0
     density: float = rho0
     alpha_power: int = 2
     alpha_coeff: float = alpha_0
     f_max: float = sound_speed / (2 * dx) 
+    
     # source
     source_pos: int = 10
-    # p_mask = zeros(Nx, 1)
-    # p_mask(source_pos) = 1
+    
     # sensor
-    x: float = wavelength_separation * points_per_wavelength * dx
+    x_px: float = wavelength_separation * points_per_wavelength         # number of grid points between the source and detector [grid point]
+    x: float = x_px * dx                                                # distance between the source and detector [m]
+
     # nonlinearity
     k: float = 2 * pi * source_freq / c0
     BonA: float = 2 * (sigma / (p0 / (rho0 * c0**2) * k * x) - 1)
@@ -58,6 +62,7 @@ class kWave1D:
     eta: float = 0.0
     d: float = 0.0
     y: float = 1.0
+    
     # time
     dt: float = 1 / (round(points_per_wavelength / CFL) * source_freq)
     t_end: float = 25e-6

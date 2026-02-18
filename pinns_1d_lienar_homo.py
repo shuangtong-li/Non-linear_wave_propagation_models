@@ -5,10 +5,10 @@ import pandas as pd
 import h5py
 import time
 
-from params import kWave1D
+from params import LinearHomo1D
+from plot_setting import plot_options
 from utils import plot_2d_fixed_t, plot_2d_fixed_x, plot_2d_mendousse, plot_3d
 
-# scaled version
 class FourierFeatures(nn.Module):
     def __init__(self, in_dim, n_freq=64, scale=10.0):
         super().__init__()
@@ -60,8 +60,8 @@ class MultiOutputFFN(nn.Module):
 
         return torch.cat([u, rho, p], dim=1)
     
-class WavePropagationModel1D_scaled:
-    def __init__(self, params: kWave1D = kWave1D()):
+class WavePropagationModel1D:
+    def __init__(self, params: LinearHomo1D = LinearHomo1D()):
         self.params = params
         self.x_fd = np.linspace(0, params.dx*(params.Nx - 1), params.Nx)
         self.t_fd = np.linspace(0, params.dt*(params.Nt - 1), params.Nt)
@@ -211,7 +211,7 @@ class WavePropagationModel1D_scaled:
         except:
             print("Warning: Could not load exact solution.")
 
-def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pde=500, N_sample_src=500, N_sample_s=500, test=False, t_trial=None, x_trial=None, full_plot=False, lambda_PDE=1):
+def simulate_1d_wave_propagation(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_src=500, N_sample_s=500, test=False, lambda_PDE=1):
     '''
     N_sample_pde: (int) the number of sampled points for computing MSE_PDE. 
     N_sample_src: (int) the number of sampled points for computing MSE_PDE_src.
@@ -230,14 +230,14 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
     np.random.seed(123)
 
     pinn = MultiOutputFFN(in_dim=2, n_freq=64, hidden=128, layers=4).to(device)
-    simulation = WavePropagationModel1D_scaled(params)
+    simulation = WavePropagationModel1D(params)
 
     t_exact_np, p_exact_np = simulation.load_exact_data()
 
-    def plot():
-        if t_trial is not None:
+    def plot(plot_options=plot_options()):
+        if plot_options.t_trial is not None:
             x_plot = torch.tensor(simulation.x_fd, dtype=torch.float32, device=device).unsqueeze(1)
-            t_plot = torch.full_like(x_plot, float(t_trial), device=device)
+            t_plot = torch.full_like(x_plot, float(plot_options.t_trial), device=device)
 
             x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
             xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
@@ -247,14 +247,14 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
                 p_pred_x_hat = pred_plot_hat[:, 2].cpu().numpy()
                 p_pred_x = p_pred_x_hat * simulation.p_scale
 
-            it = int(np.argmin(np.abs(simulation.t_fd - float(t_trial))))
+            it = int(np.argmin(np.abs(simulation.t_fd - float(plot_options.t_trial))))
             p_fd_line = simulation.p_fd[:, it]
             
             plot_2d_fixed_t(simulation.x_fd, p_pred_x, p_fd_line, i, it*params.dt)
 
-        if x_trial is not None:
+        if plot_options.x_trial is not None:
             t_plot = torch.tensor(simulation.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
-            x_plot = torch.full_like(t_plot, float(x_trial), device=device)
+            x_plot = torch.full_like(t_plot, float(plot_options.x_trial), device=device)
 
             x_plot_hat, t_plot_hat, _, _, _ = simulation.scale(x=x_plot, t=t_plot)
             xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
@@ -264,13 +264,13 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
                 p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
                 p_pred_t = p_pred_t_hat * simulation.p_scale
 
-            ix = int(np.argmin(np.abs(simulation.x_fd - float(x_trial))))  
+            ix = int(np.argmin(np.abs(simulation.x_fd - float(plot_options.x_trial))))  
             print(ix)          
             p_fd_line = simulation.p_fd[ix, :] 
 
             plot_2d_fixed_x(simulation.t_fd, p_pred_t, p_fd_line, i, ix*params.dx)
         
-        if full_plot:
+        if plot_options.full_plot:
             pinn.eval()
             with torch.no_grad():
                 Xg, Tg = np.meshgrid(simulation.x_fd, simulation.t_fd, indexing="ij")
@@ -288,43 +288,42 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
 
             pinn.train()
         
-        # comparing the PINN solution with the mendousse solution
-        pinn.eval()
+        if plot_options.wavefront: 
+            pinn.eval()
+            # Characteristic line: x = c0 * t
+            t_mendousse = t_exact_np.flatten()
+            x_mendousse = params.c0 * t_mendousse
 
-        # Characteristic line: x = c0 * t
-        t_mendousse = t_exact_np.flatten()
-        x_mendousse = params.c0 * t_mendousse
-
-        # Keep only points inside spatial domain
-        valid_mask = (
-            (x_mendousse >= simulation.x_fd[0]) &
-            (x_mendousse <= simulation.x_fd[-1])
-        )
-
-        x_mendousse_plot = x_mendousse[valid_mask]
-        t_mendousse_plot = t_mendousse[valid_mask]
-
-        if len(x_mendousse_plot) > 0:
-            # Convert to tensors
-            x_tensor = torch.tensor(x_mendousse_plot, dtype=torch.float32, device=device).unsqueeze(1)
-            t_tensor = torch.tensor(t_mendousse_plot, dtype=torch.float32, device=device).unsqueeze(1)
-
-            x_hat, t_hat, _, _, _ = simulation.scale(x=x_tensor, t=t_tensor)
-            xt_hat = torch.cat([x_hat, t_hat], dim=1)
-
-            with torch.no_grad():
-                pred_hat = pinn(xt_hat)
-                p_pinn_hat = pred_hat[:, 2]
-                p_pinn = (p_pinn_hat * simulation.p_scale).cpu().numpy()
-
-            # Interpolate exact Mendousse solution
-            # Exact solution given vs time → map to x=c0*t
-            p_exact_interp = np.interp(
-                x_mendousse_plot,
-                params.c0 * t_exact_np.flatten(),
-                p_exact_np.flatten()
+            # Keep only points inside spatial domain
+            valid_mask = (
+                (x_mendousse >= simulation.x_fd[0]) &
+                (x_mendousse <= simulation.x_fd[-1])
             )
-            plot_2d_mendousse(x_mendousse_plot, p_pinn, p_exact_interp, i)
+
+            x_mendousse_plot = x_mendousse[valid_mask]
+            t_mendousse_plot = t_mendousse[valid_mask]
+
+            if len(x_mendousse_plot) > 0:
+                # Convert to tensors
+                x_tensor = torch.tensor(x_mendousse_plot, dtype=torch.float32, device=device).unsqueeze(1)
+                t_tensor = torch.tensor(t_mendousse_plot, dtype=torch.float32, device=device).unsqueeze(1)
+
+                x_hat, t_hat, _, _, _ = simulation.scale(x=x_tensor, t=t_tensor)
+                xt_hat = torch.cat([x_hat, t_hat], dim=1)
+
+                with torch.no_grad():
+                    pred_hat = pinn(xt_hat)
+                    p_pinn_hat = pred_hat[:, 2]
+                    p_pinn = (p_pinn_hat * simulation.p_scale).cpu().numpy()
+
+                # Interpolate exact Mendousse solution
+                # Exact solution given vs time → map to x=c0*t
+                p_exact_interp = np.interp(
+                    x_mendousse_plot,
+                    params.c0 * t_exact_np.flatten(),
+                    p_exact_np.flatten()
+                )
+                plot_2d_mendousse(x_mendousse_plot, p_pinn, p_exact_interp, i)
     
     optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
 
@@ -452,4 +451,4 @@ def simulate_1d_wave_propagation_scaled(params: kWave1D = kWave1D(), N_sample_pd
             plot_time = time.time() - plot_start_time
 
 if __name__ == "__main__":
-    simulate_1d_wave_propagation_scaled(N_sample_s=2048, test=True, full_plot=False, lambda_PDE=1)
+    simulate_1d_wave_propagation(N_sample_s=2048, test=True, full_plot=False, lambda_PDE=1)

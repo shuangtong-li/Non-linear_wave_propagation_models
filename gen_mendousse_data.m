@@ -63,6 +63,5 @@ t_axis = (0:(length(sensor_data) - 1)) .* dt;
 %% mendousse
 x_array = kgrid.x;   % spatial grid (Nx × 1)
 t_array = kgrid.t_array;  % time grid (1 × Nt)
-[X, T] = ndgrid(x_array, t_array);
 
 func_mendousse(x_array, t_array, Nt, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)
