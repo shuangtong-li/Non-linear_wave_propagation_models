@@ -1,8 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import h5py
-import os
-from scipy.io import loadmat
 import pandas as pd
 
 from params import LinearHomo1D
@@ -114,55 +112,3 @@ def load_mat_file(Nt, Nx):
         u_fd = np.array(f["sensor_data"]["ux"]).T
         rho_fd = np.array(f["sensor_data"]["rho"]).T
     return p_fd, u_fd, rho_fd
-
-def mat_to_excel(Nt, Nx, excel_path=None):
-    """
-    Convert a single .mat file to an .xlsx Excel file.
-    
-    Parameters
-    ----------
-    mat_path : str
-        Path to the .mat file.
-    excel_path : str or None
-        Output Excel path; if None, use same name as .mat with .xlsx extension.
-    """
-    if excel_path is None:
-        base, _ = os.path.splitext(f"data/1d_kWave_Nt_{Nt}_Nx_{Nx}.mat")
-        excel_path = base + ".xlsx"
-
-    # Load all variables from the .mat file
-    p_fd, u_fd, rho_fd = load_mat_file(Nt, Nx)  # dict: variable_name -> numpy array
-
-    # Keep only user variables (skip internal keys like '__header__', etc.)
-    mat_data = {
-        "p_fd": p_fd,
-        "u_fd": u_fd,
-        "rho_fd": rho_fd
-    }
-
-    excel_path = f'data/1d_kWave_Nt_{Nt}_Nx_{Nx}.xlsx'
-    
-    with pd.ExcelWriter(excel_path) as writer:
-        for var_name, value in mat_data.items():
-            # Try to coerce each variable into a 2D structure for Excel
-            arr = value
-
-            # If it's more than 2D, reshape/flatten last dims
-            if arr.ndim > 2:
-                arr = arr.reshape(arr.shape[0], -1)
-
-            # If it's 1D, turn into a column
-            if arr.ndim == 1:
-                df = pd.DataFrame({var_name: arr})
-            else:
-                # For 2D or reshaped data, create a DataFrame directly
-                df = pd.DataFrame(arr)
-
-            # Write each variable into its own sheet
-            sheet_name = var_name[:31]  # Excel sheet name limit
-            df.to_excel(writer, sheet_name=sheet_name, index=False)
-
-    print(f"Saved Excel file to: {excel_path}")
-
-if __name__ == "__main__":
-    mat_to_excel(300, 65)

@@ -1,18 +1,18 @@
 clearvars;
 
 %% parameters
-params = params();
-p0 = params.p0;
-c0 = params.c0;
-rho0 = params.rho0;
-alpha_0 = params.alpha_0;
-sigma = params.sigma;
-source_freq = params.source_freq;
-points_per_wavelength = params.points_per_wavelength;
-wavelength_separation = params.wavelength_separation;
-pml_size = params.pml_size;
-pml_alpha = params.pml_alpha;
-CFL = params.CFL;
+params = jsondecode(fileread('LinearHomo1D.json'));
+p0 = params.LinearHomo1D.p0;
+c0 = params.LinearHomo1D.c0;
+rho0 = params.LinearHomo1D.rho0;
+alpha_0 = params.LinearHomo1D.alpha_0;
+sigma = params.LinearHomo1D.sigma;
+source_freq = params.LinearHomo1D.source_freq;
+points_per_wavelength = params.LinearHomo1D.points_per_wavelength;
+wavelength_separation = params.LinearHomo1D.wavelength_separation;
+pml_size = params.LinearHomo1D.pml_size;
+pml_alpha = params.LinearHomo1D.pml_alpha;
+CFL = params.LinearHomo1D.CFL;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);

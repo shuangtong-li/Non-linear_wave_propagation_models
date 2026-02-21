@@ -1,18 +1,18 @@
 clearvars;
 
 %% parameters
-params = params();
-p0 = params.p0;
-c0 = params.c0;
-rho0 = params.rho0;
-alpha_0 = params.alpha_0;
-sigma = params.sigma;
-source_freq = params.source_freq;
-points_per_wavelength = params.points_per_wavelength;
-wavelength_separation = params.wavelength_separation;
-pml_size = params.pml_size;
-pml_alpha = params.pml_alpha;
-CFL = params.CFL;
+params = jsondecode(fileread('params.json'));
+p0 = params.NonlinearHomo1D.p0;
+c0 = params.NonlinearHomo1D.c0;
+rho0 = params.NonlinearHomo1D.rho0;
+alpha_0 = params.NonlinearHomo1D.alpha_0;
+sigma = params.NonlinearHomo1D.sigma;
+source_freq = params.NonlinearHomo1D.source_freq;
+points_per_wavelength = params.NonlinearHomo1D.points_per_wavelength;
+wavelength_separation = params.NonlinearHomo1D.wavelength_separation;
+pml_size = params.NonlinearHomo1D.pml_size;
+pml_alpha = params.NonlinearHomo1D.pml_alpha;
+CFL = params.NonlinearHomo1D.CFL;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
@@ -76,7 +76,7 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-filename = sprintf('1d_kWave_Nt_%d_Nx_%d.mat', Nt, Nx);
+filename = sprintf('1d_kWave_nonlinear_homo_Nt_%d_Nx_%d.mat', Nt, Nx);
 fullpath = fullfile(data_dir, filename);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');

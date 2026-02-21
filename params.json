@@ -1,0 +1,29 @@
+{
+  "LinearHomo1D": {
+    "p0": 1e-6,
+    "c0": 1500,
+    "rho0": 1000,
+    "alpha_0": 1e-6,
+    "sigma": 1e-6,
+    "source_freq": 1e6,
+    "points_per_wavelength": 3,
+    "wavelength_separation": 15,
+    "pml_size": 80,
+    "pml_alpha": 1.5,
+    "CFL": 0.25
+  },
+
+  "NonlinearHomo1D": {
+    "p0": 1e-6,
+    "c0": 1500,
+    "rho0": 1000,
+    "alpha_0": 0.25,
+    "sigma": 2,
+    "source_freq": 1e6,
+    "points_per_wavelength": 3,
+    "wavelength_separation": 15,
+    "pml_size": 80,
+    "pml_alpha": 1.5,
+    "CFL": 0.25
+    }
+}
