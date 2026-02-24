@@ -7,13 +7,13 @@ from params import LinearHomo1D
 
 def load_mendousse_data(params: LinearHomo1D):
     try:
-        mendousse_data = pd.read_excel(f"data/1d_mendousse_Nt_{params.Nt}_Nx_{params.Nx}.xlsx")
+        mendousse_data = pd.read_excel(f"data/1d_mendousse_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}.xlsx")
         p_mendousse = mendousse_data.values.flatten().reshape(-1, 1)
         return p_mendousse
     except:
         print("Warning: Could not load mendousse solution.")
 
-def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial):
+def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial, save=False):
     p_mendousse = load_mendousse_data(LinearHomo1D())
     plt.figure(figsize=(8,4))
     
@@ -36,9 +36,13 @@ def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial):
     plt.title(f"K-Wave vs PINN at Step {i}, x={x_trial:.4f} m")
 
     plt.tight_layout()
-    plt.show()
+    
+    if save: 
+        plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_{x_trial:.2e}_step_{i}.png", dpi=300)
+    else: 
+        plt.show()
 
-def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial):
+def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
     plt.figure(figsize=(8,4))
 
     # plotting K-Wave solution vs PINN solution at t = t_trial
@@ -59,7 +63,11 @@ def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial):
     plt.title(f"K-Wave vs PINN at Step {i}, t={t_trial:.2e} s")
 
     plt.tight_layout()
-    plt.show()
+
+    if save: 
+        plt.savefig(f"figures/1d_linear_homo/2d_fixed_t_{t_trial:.2e}_step_{i}.png", dpi=300)
+    else: 
+        plt.show()
 
 def plot_2d_mendousse(xt_mendousse, p_pred_mendousse, p_mendousse_line, i):
     plt.figure(figsize=(8,4))
@@ -84,7 +92,7 @@ def plot_2d_mendousse(xt_mendousse, p_pred_mendousse, p_mendousse_line, i):
     plt.tight_layout()
     plt.show()
 
-def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p'):
+def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p', save=False):
     fig = plt.figure(figsize=(14, 5))
 
     ax1 = fig.add_subplot(122, projection="3d")
@@ -102,11 +110,15 @@ def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p'):
     ax2.set_zlabel(label)
 
     plt.tight_layout()
-    plt.show()
 
-def load_mat_file(Nt, Nx):
+    if save: 
+        plt.savefig(f"figures/1d_linear_homo/3d_step_{i}_{label}.png", dpi=300)
+    else: 
+        plt.show()
+
+def load_mat_file(BonA, Nt, Nx):
     with h5py.File(
-        f"data/1d_kWave_Nt_{Nt}_Nx_{Nx}.mat", "r"
+        f"data/1d_kWave_BonA_{round(BonA)}_Nt_{Nt}_Nx_{Nx}.mat", "r"
     ) as f:
         p_fd = np.array(f["sensor_data"]["p"]).T
         u_fd = np.array(f["sensor_data"]["ux"]).T

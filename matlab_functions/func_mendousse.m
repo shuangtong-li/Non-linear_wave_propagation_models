@@ -8,7 +8,7 @@ function func_mendousse(x_axis, t_axis, Nx, source_freq, p0, c0, rho0, BonA, alp
     data_table.Properties.VariableNames = compose('Point_%d', 1:size(p_mendousse, 2)); 
     
     Nt = length(t_axis);
-    filename = sprintf('data\\1d_mendousse_Nt_%d_Nx_%d.xlsx', Nt, Nx); 
+    filename = sprintf('data\\1d_mendousse_BonA_%d_Nt_%d_Nx_%d.xlsx', round(BonA), Nt, Nx); 
     writetable(data_table, filename); 
     fprintf('Saved mendousse solution to %s\n', filename); 
 end
