@@ -315,7 +315,7 @@ def simulate_1d_linear_wave_propagation(params: LinearHomo1D = LinearHomo1D(), N
     
     optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
 
-    steps = 1501 if test else 50001
+    steps = 1501 if test else 100001
     interval = 500 if test else 5000
     
     # start training
@@ -365,7 +365,7 @@ def simulate_1d_linear_wave_propagation(params: LinearHomo1D = LinearHomo1D(), N
                 'step': i,
                 'model_state_dict': pinn.state_dict(),
                 'optimizer_state_dict': optimiser.state_dict(),
-            }, f'checkpoint_{i}.pt')
+            }, f'checkpoint/checkpoint_{i}.pt')
 
 def test_pinn(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_src=500, N_sample_s=500, lambda_PDE=1): 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -377,7 +377,7 @@ def test_pinn(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_
     start_time = time.time()
     plot_time = 0.0
 
-    checkpoint = torch.load('checkpoint_15000.pt')
+    checkpoint = torch.load('checkpoint_20000.pt')
 
     pinn = MultiOutputFFN(in_dim=2, n_freq=64, hidden=128, layers=4).to(device)
     pinn.load_state_dict(checkpoint['model_state_dict'])
@@ -418,7 +418,7 @@ def test_pinn(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_
             ix = int(np.argmin(np.abs(simulation.x_fd - float(params.x))))  
             p_fd_line = simulation.p_fd[ix, :] 
 
-            plot_2d_fixed_x(simulation.t_fd, p_pred_t, p_fd_line, i, params.x, save=save)
+            plot_2d_fixed_x(simulation.t_fd, p_pred_t, p_fd_line, i, params.x, lambda_PDE=lambda_PDE, save=save)
             
         if plot_options.full_plot:
             pinn.eval()
@@ -438,8 +438,8 @@ def test_pinn(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_
 
             pinn.train()
 
-    steps =  30001
-    interval = 10000
+    steps =  50002
+    interval = 5000
 
     plot(save=True)
     # # change learning rate properly
@@ -523,6 +523,16 @@ def test_pinn(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_
             plot(save=True)
             plot_time = time.time() - plot_start_time
 
+            torch.save({
+                'step': i,
+                'model_state_dict': pinn.state_dict(),
+                'optimizer_state_dict': optimiser.state_dict(),
+            }, f'checkpoint/checkpoint_{i}_lambda_{lambda_PDE}.pt')
+
 if __name__ == "__main__":
-    simulate_1d_linear_wave_propagation(N_sample_s=2048, test=False)
-    # test_pinn(N_sample_pde=500, N_sample_s=2048, lambda_PDE=1e-15)
+    # simulate_1d_linear_wave_propagation(N_sample_s=2048, test=False)
+    test_pinn(N_sample_pde=2048, N_sample_s=2048, lambda_PDE=1e-15)
+    test_pinn(N_sample_pde=2048, N_sample_s=2048, lambda_PDE=1e-14)
+    test_pinn(N_sample_pde=2048, N_sample_s=2048, lambda_PDE=1e-13)
+    test_pinn(N_sample_pde=2048, N_sample_s=2048, lambda_PDE=1e-12)
+    test_pinn(N_sample_pde=2048, N_sample_s=2048, lambda_PDE=1e-11)

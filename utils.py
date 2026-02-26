@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import torch
 import h5py
 import pandas as pd
 
@@ -13,31 +14,39 @@ def load_mendousse_data(params: LinearHomo1D):
     except:
         print("Warning: Could not load mendousse solution.")
 
-def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial, save=False):
+def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_PDE=None, save=False):
     p_mendousse = load_mendousse_data(LinearHomo1D())
+
+    p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
+    p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
+    p_mendousse = np.array(p_mendousse).flatten()
+
     plt.figure(figsize=(8,4))
     
     # plotting PINN solution prediction at x = detector position (params.x)
     plt.subplot(1, 2, 1)
-    plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
-    plt.xlabel("t [s]")
-    plt.ylabel("Pressure [mPa]")
-    plt.legend()
-    plt.title(f"PINN prediction at Step {i}, x={x_trial:.4f} m")
-
-    # plotting mendousse solution, KWave solution vs PINN solution at detector position
-    plt.subplot(1, 2, 2)
     plt.plot(t_fd, p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
     plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
-    plt.plot(t_fd, p_mendousse, label="Mendousse solution", color="blue", linewidth=0.8)
+    plt.plot(t_fd, p_mendousse, label="Mendousse solution", color="blue", linewidth=0.8)    
     plt.xlabel("t [s]")
     plt.ylabel("Pressure [mPa]")
     plt.legend()
     plt.title(f"K-Wave vs PINN at Step {i}, x={x_trial:.4f} m")
 
+    # plotting mendousse solution, KWave solution vs PINN solution at detector position
+    plt.subplot(1, 2, 2)
+    plt.plot(t_fd, p_mendousse-p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
+    plt.plot(t_fd, p_mendousse-p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
+    plt.xlabel("t [s]")
+    plt.ylabel("Pressure [mPa]")
+    plt.legend()
+    plt.title(f"Difference from mendousse at Step {i}, x={x_trial:.4f} m")
+
     plt.tight_layout()
     
-    if save: 
+    if save and lambda_PDE is not None: 
+        plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_{x_trial:.2e}_step_{i}_lambda_{lambda_PDE}.png", dpi=300)
+    elif save: 
         plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_{x_trial:.2e}_step_{i}.png", dpi=300)
     else: 
         plt.show()
