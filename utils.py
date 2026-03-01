@@ -2,52 +2,41 @@ import numpy as np
 import matplotlib.pyplot as plt
 import torch
 import h5py
-import pandas as pd
 
 from params import LinearHomo1D
 
-def load_mendousse_data(params: LinearHomo1D):
-    try:
-        mendousse_data = pd.read_excel(f"data/1d_mendousse_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}.xlsx")
-        p_mendousse = mendousse_data.values.flatten().reshape(-1, 1)
-        return p_mendousse
-    except:
-        print("Warning: Could not load mendousse solution.")
-
-def plot_2d_fixed_x(t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_PDE=None, save=False):
-    p_mendousse = load_mendousse_data(LinearHomo1D())
-
-    p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
-    p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
-    p_mendousse = np.array(p_mendousse).flatten()
+def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_PDE=None, save=False):  
+    # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
+    # p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
 
     plt.figure(figsize=(8,4))
     
     # plotting PINN solution prediction at x = detector position (params.x)
     plt.subplot(1, 2, 1)
-    plt.plot(t_fd, p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
-    plt.plot(t_fd, p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
-    plt.plot(t_fd, p_mendousse, label="Mendousse solution", color="blue", linewidth=0.8)    
+    plt.plot(t_fd, p_fd_line, label="K-Wave solution", color="red", linewidth=0.8)
+    plt.plot(t_fd, p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
+    plt.plot(t_fd, p_mendousse, label="Mendousse solution", color="black", linestyle="--", linewidth=0.8)    
     plt.xlabel("t [s]")
     plt.ylabel("Pressure [mPa]")
     plt.legend()
-    plt.title(f"K-Wave vs PINN at Step {i}, x={x_trial:.4f} m")
+    plt.title(f"K-Wave vs PINN at Step {i}")
 
     # plotting mendousse solution, KWave solution vs PINN solution at detector position
     plt.subplot(1, 2, 2)
-    plt.plot(t_fd, p_mendousse-p_fd_line, label="K-Wave solution", color="grey", linewidth=0.8)
-    plt.plot(t_fd, p_mendousse-p_pred_t, label="PINN prediction", color="green", linewidth=0.8)
+    plt.axhline(0.0, color='black', linestyle='--', linewidth=0.8)
+    plt.plot(t_fd, p_mendousse-p_fd_line, label="K-Wave solution", color="red", linewidth=0.8)
+    plt.plot(t_fd, p_mendousse-p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
     plt.xlabel("t [s]")
     plt.ylabel("Pressure [mPa]")
     plt.legend()
-    plt.title(f"Difference from mendousse at Step {i}, x={x_trial:.4f} m")
+    plt.title(f"Difference from mendousse at Step {i}")
 
     plt.tight_layout()
     
     if save and lambda_PDE is not None: 
-        plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_{x_trial:.2e}_step_{i}_lambda_{lambda_PDE}.png", dpi=300)
+        plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_point_{x_trial}_step_{i}_lambda_{lambda_PDE}.png", dpi=300)
     elif save: 
-        plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_{x_trial:.2e}_step_{i}.png", dpi=300)
+        plt.savefig(f"figures/1d_linear_homo/supervised_learning/2d_fixed_x_point_{x_trial}_step_{i}.png", dpi=300)
     else: 
         plt.show()
 
@@ -133,3 +122,25 @@ def load_mat_file(BonA, Nt, Nx):
         u_fd = np.array(f["sensor_data"]["ux"]).T
         rho_fd = np.array(f["sensor_data"]["rho"]).T
     return p_fd, u_fd, rho_fd
+
+def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave_f_index, kwave_f_value, step, save=False):
+    fig = plt.figure(figsize=(8, 4))
+
+    plt.subplot(1, 2, 1)
+    plt.plot(mendousse_f_index, mendousse_f_value, color="black", label="Mendousse")
+    plt.plot(f_index, f_value, color="blue", label="PINN")
+    plt.xlabel("Frequency [Hz]")
+    plt.ylabel("Amplitude [MPa]")
+    plt.legend()
+
+    plt.subplot(1, 2, 2)
+    plt.plot(mendousse_f_index, mendousse_f_value, color="black", label="Mendousse")
+    plt.plot(kwave_f_index, kwave_f_value, color="red", label="K-Wave")
+    plt.xlabel("Frequency [Hz]")
+    plt.ylabel("Amplitude [MPa]")
+    plt.legend()
+
+    if save:
+        plt.savefig(f"figures/1d_linear_homo/amplitude_step_{step}.png", dpi=300)
+    else:
+        plt.show()

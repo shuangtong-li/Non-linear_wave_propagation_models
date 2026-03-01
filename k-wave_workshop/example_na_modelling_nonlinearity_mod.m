@@ -131,7 +131,8 @@ sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 
 
 % extract pressure at the last three periods
-start_index = kgrid.Nt - 3 * points_per_period + 1;
+% start_index = kgrid.Nt - 3 * points_per_period + 1;
+start_index = 1;
 p_comparison = sensor_data.p(start_index:end);
 
 

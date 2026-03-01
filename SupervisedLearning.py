@@ -3,7 +3,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 import h5py
-from params import kWave1D
+from params import LinearHomo1D
 from utils import plot_3d
 
 class FourierFeatures(nn.Module):
@@ -34,7 +34,7 @@ class FFN(nn.Module):
         x = self.ff(x)
         return self.net(x)
 
-def SupervisedLearning(params: kWave1D = kWave1D(), field: str = "p"):
+def SupervisedLearning(params: LinearHomo1D = LinearHomo1D(), field: str = "p"):
     """
     field: 'p', 'u', or 'rho'
     """

@@ -33,12 +33,16 @@ class LinearHomo1D:
     f_max: float = sound_speed / (2 * dx) 
     
     # source
-    source_pos: int = 10
+    source_pos: int = 10                                                        # source position [grid point]
+    x0: float = (source_pos-1) * dx                                             # source position [m]
     
     # sensor
-    x_px: float = wavelength_separation * points_per_wavelength                # number of grid points between the source and detector [grid point]
-    x: float = x_px * dx                                                       # distance between the source and detector [m]
-    x_end: float = (x_px + 20) * dx                                                 # end of the grid in the x direction [m]
+    x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
+    x: float = x_px * dx                                                        # distance between the source and detector [m]
+    x_end: float = (x_px + 20) * dx                                             # end of the grid in the x direction [m]
+
+    detector_pos: int = source_pos + x_px                                       # position of the detector [grid point]
+    x_detector: float = (detector_pos-1) * dx                                   # position of the detector [m]
 
     # nonlinearity
     k: float = 2 * pi * source_freq / c0

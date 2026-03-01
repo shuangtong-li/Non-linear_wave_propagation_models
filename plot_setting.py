@@ -6,3 +6,4 @@ class plot_options:
     x_trial: float = True
     full_plot: bool = False
     wavefront: bool = False
+    amplitude: bool = False
