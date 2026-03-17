@@ -3,7 +3,9 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 import h5py
+
 from params import LinearHomo1D
+from PINN_1d import FourierPINN
 from utils import plot_3d
 
 class FourierFeatures(nn.Module):
@@ -75,7 +77,7 @@ def SupervisedLearning(params: LinearHomo1D = LinearHomo1D(), field: str = "p"):
 
         return X, Y
 
-    model = FFN(in_dim=2, n_freq=64, hidden=128, layers=4).to(device)
+    model = FourierPINN(in_dim=2, n_freq=64, hidden=128, layers=4).to(device)
     optimizer = optim.Adam(model.parameters(), lr=1e-3)
 
     # training

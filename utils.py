@@ -5,11 +5,11 @@ import h5py
 
 from params import LinearHomo1D
 
-def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_PDE=None, save=False):  
+def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_PDE=None, save=False, save_path=None):  
     # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
     # p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
 
-    plt.figure(figsize=(8,4))
+    plt.figure(figsize=(9,4))
     
     # plotting PINN solution prediction at x = detector position (params.x)
     plt.subplot(1, 2, 1)
@@ -33,7 +33,9 @@ def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_P
 
     plt.tight_layout()
     
-    if save and lambda_PDE is not None: 
+    if save_path is not None:
+        plt.savefig(save_path, dpi=300)
+    elif save and lambda_PDE is not None: 
         plt.savefig(f"figures/1d_linear_homo/2d_fixed_x_point_{x_trial}_step_{i}_lambda_{lambda_PDE}.png", dpi=300)
     elif save: 
         plt.savefig(f"figures/1d_linear_homo/supervised_learning/2d_fixed_x_point_{x_trial}_step_{i}.png", dpi=300)
@@ -41,7 +43,7 @@ def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_P
         plt.show()
 
 def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
-    plt.figure(figsize=(8,4))
+    plt.figure(figsize=(9,4))
 
     # plotting K-Wave solution vs PINN solution at t = t_trial
     plt.subplot(1, 2, 1)
@@ -68,7 +70,7 @@ def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
         plt.show()
 
 def plot_2d_mendousse(xt_mendousse, p_pred_mendousse, p_mendousse_line, i):
-    plt.figure(figsize=(8,4))
+    plt.figure(figsize=(9,4))
 
     # plotting K-Wave solution vs PINN solution at t = t_trial
     plt.subplot(1, 2, 1)
@@ -124,7 +126,7 @@ def load_mat_file(BonA, Nt, Nx):
     return p_fd, u_fd, rho_fd
 
 def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave_f_index, kwave_f_value, step, save=False):
-    fig = plt.figure(figsize=(8, 4))
+    fig = plt.figure(figsize=(9, 4))
 
     plt.subplot(1, 2, 1)
     plt.plot(mendousse_f_index, mendousse_f_value, color="black", label="Mendousse")
