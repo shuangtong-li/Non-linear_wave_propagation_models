@@ -59,7 +59,7 @@ for i in range(1,steps):
         print('r2_src', r2_src_mse.item())
         
         plot_start_time = time.time()
-        test.solver.plot_model_result(step=i, pinn=pinn, check_x_point=check_x_point, save=True, save_path=f'figures/1d_linear_homo/check_residuals/r2_step_{i}_x_{check_x_point}_combined.png')
+        test.solver.plot_model_result(step=i, pinn=pinn, check_x_point=check_x_point, save=True, save_path=f'figures/1d_linear_homo/check_residuals/r2_step_{i}_x_{check_x_point}_{new_lr}_src.png')
         plot_time = time.time() - plot_start_time
 
         # test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=f"checkpoint/residuals/r2_step_{i}_x_{check_x_point}_{new_lr}_combined")

@@ -4,7 +4,7 @@ import numpy as np
 import time
 import matplotlib.pyplot as plt
 
-from .model import FourierPINN, PINN
+from .model import FourierPINN, StandardPINN, SIRENPINN
 from .solver import WavePropagation1D
 from params import LinearHomo1D
 
@@ -17,17 +17,21 @@ class PINNTrainer():
             print("GPU:", torch.cuda.get_device_name(0))
         self.solver = WavePropagation1D(params)
 
-    def get_pinn(self): 
+    def get_pinn_FFE(self): 
         '''initialise PINN with Fourier feature encoding.'''
         pinn = FourierPINN(in_dim=2, n_freq=64, hidden=128, layers=4).to(self.device)
-        # pinn = PINN(in_dim=2, n_freq=64, hidden=128, layers=4).to(self.device)
         optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
         return pinn, optimiser
     
     def get_pinn_FCN(self): 
-        '''initialise PINN without Fourier feature encoding'''
-        pinn = PINN(in_dim=2, hidden=128, layers=4).to(self.device)
-        # pinn = PINN(in_dim=2, n_freq=64, hidden=128, layers=4).to(self.device)
+        '''initialise stardard PINN without Fourier feature encoding.'''
+        pinn = StandardPINN(in_dim=2, hidden=128, layers=4).to(self.device)
+        optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
+        return pinn, optimiser
+    
+    def get_pinn_SIREN(self): 
+        '''initialise PINN with sine activation function (SIREN).'''
+        pinn = SIRENPINN(in_dim=2, hidden=128, layers=4, omega_0=30).to(self.device)
         optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
         return pinn, optimiser
     
@@ -44,9 +48,9 @@ class PINNTrainer():
         optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
         optimiser.load_state_dict(checkpoint['optimizer_state_dict'])
         i = checkpoint['step']
-        mse_s_history = checkpoint['mse_s_history']
-        mse_pde_history = checkpoint['mse_pde_history']
-        mse_pde_src_history = checkpoint['mse_pde_src_history']
+        # mse_s_history = checkpoint['mse_s_history']
+        # mse_pde_history = checkpoint['mse_pde_history']
+        # mse_pde_src_history = checkpoint['mse_pde_src_history']
         # r1_ph_history = [r1_ph_history]
         # r2_ph_history = [r2_ph_history]
         # r3_ph_history = [r3_ph_history]
@@ -54,7 +58,7 @@ class PINNTrainer():
         # r2_src_history = [r2_src_history]
         # r3_src_history = [r3_src_history]
         # return pinn, optimiser, i, mse_s_history, mse_pde_history, mse_pde_src_history, r1_ph_history, r2_ph_history, r3_ph_history, r1_src_history, r2_src_history, r3_src_history
-        return pinn, optimiser, i, mse_s_history, mse_pde_history, mse_pde_src_history
+        return pinn, optimiser, i
 
     def load_mse(self, start_point=None, end_point=40000):
         if start_point is None: 
@@ -81,7 +85,21 @@ class PINNTrainer():
             'start_time': start_time, 
             'end_time': end_time,
         }, path)
-        
+    
+    def save_mse(self, i, mse_s_history, mse_pde_history, mse_pde_src_history): 
+        torch.save({
+            'step': i, 
+            'mse_s_history': mse_s_history,
+            'mse_pde_history': mse_pde_history,
+            'mse_pde_src_history': mse_pde_src_history, 
+            # 'r1_ph_history': r1_ph_history,
+            # 'r2_ph_history': r2_ph_history,
+            # 'r3_ph_history': r3_ph_history,
+            # 'r1_src_history': r1_src_history,
+            # 'r2_src_history': r2_src_history,
+            # 'r3_src_history': r3_src_history,        
+        }, f'data/loss_checkpoint_{i}.pt')
+
     def compute_boundary_loss(self, pinn, N_sample_s): 
         X, Y = self.solver.sample_batch(N_sample_s, self.device)
         pred = pinn(X)
@@ -174,9 +192,9 @@ class PINNTrainer():
         p_src_hat = pred_src[:,2:3]
 
         r1_src, r2_src, r3_src = self.solver.residuals_scaled(x_src_hat, t_src_hat, u_src_hat, p_src_hat, rho_src_hat)
-        # MSE_PDE_src = (r1_src**2 + r2_src**2 + r3_src**2).mean()
+        MSE_PDE_src = (r1_src**2 + r2_src**2 + r3_src**2).mean()
 
-        return r1_src, r2_src, r3_src
+        return MSE_PDE_src, r1_src, r2_src, r3_src
 
     def compute_r1_src(self, pinn, N_sample_src, t_range=None): 
         x_physics = torch.full((N_sample_src, 1), self.params.x0, device=self.device, requires_grad=True)
@@ -446,7 +464,7 @@ class PINNTrainer():
                 # 'r3_src_history': r3_src_history,        
             }, f'data/loss_checkpoint_physical_loss_{i}_lambda_{lambda_values}.pt')
 
-    def plot_loss_epoch(self, loss_1, loss_2, loss_3, i, save=False, label=None):
+    def plot_loss_epoch(self, loss_1, loss_2, loss_3, i, save=False, label=None, save_path=None):
         plt.figure(figsize=(8,5))
 
         if label == 'mse': 
@@ -474,7 +492,7 @@ class PINNTrainer():
         plt.tight_layout()
 
         if save:
-            plt.savefig(f"figures/1d_linear_homo/loss_epoch/step_{i}_{label}.png", dpi=300)
+            plt.savefig(save_path, dpi=300)
         else:
             plt.show()
 

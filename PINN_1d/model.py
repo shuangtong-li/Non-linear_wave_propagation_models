@@ -1,7 +1,8 @@
 import torch
 import torch.nn as nn
 import numpy as np
-    
+import math
+
 class FourierFeatures(nn.Module):
     def __init__(self, in_dim, n_freq=64, scale=10.0):
         super().__init__()
@@ -53,7 +54,7 @@ class FourierPINN(nn.Module):
 
         return torch.cat([u, rho, p], dim=1)
 
-class PINN(nn.Module):
+class StandardPINN(nn.Module):
     def __init__(self, in_dim=2, hidden=64, layers=4):
         super().__init__()
 
@@ -86,7 +87,65 @@ class PINN(nn.Module):
         p = self.head_p(hp)
 
         return torch.cat([u, rho, p], dim=1)
-    
+
+'''The following SIREN network is based on Sitzmann et al.'s paper and their code. '''
+class SineLayer(nn.Module):
+    def __init__(self, in_dim, out_dim, is_first=False, omega_0=30):
+        super().__init__()
+        self.omega_0 = omega_0
+        self.is_first = is_first
+        self.linear = nn.Linear(in_dim, out_dim)
+        self.init_weights()
+
+    def init_weights(self):
+        with torch.no_grad():
+            if self.is_first:
+                self.linear.weight.uniform_(-1 / self.linear.in_features,
+                                             1 / self.linear.in_features)
+            else:
+                bound = math.sqrt(6 / self.linear.in_features) / self.omega_0
+                self.linear.weight.uniform_(-bound, bound)
+
+    def forward(self, x):
+        return torch.sin(self.omega_0 * self.linear(x))
+
+class SIRENPINN(nn.Module):
+    def __init__(self, in_dim=2, hidden=128, layers=4, omega_0=30):
+        super().__init__()
+
+        def build_trunk():
+            net = [SineLayer(in_dim, hidden, is_first=True, omega_0=omega_0)]
+            for _ in range(layers - 1):
+                net.append(SineLayer(hidden, hidden, omega_0=omega_0))
+            return nn.Sequential(*net)
+
+        self.trunk_u = build_trunk()
+        self.trunk_rho = build_trunk()
+        self.trunk_p = build_trunk()
+
+        self.head_u = nn.Linear(hidden, 1)
+        self.head_rho = nn.Linear(hidden, 1)
+        self.head_p = nn.Linear(hidden, 1)
+
+        self.init_heads()
+
+    def init_heads(self):
+        with torch.no_grad():
+            for head in [self.head_u, self.head_rho, self.head_p]:
+                bound = math.sqrt(6 / head.in_features) / 30
+                head.weight.uniform_(-bound, bound)
+
+    def forward(self, x):
+        hu = self.trunk_u(x)
+        hrho = self.trunk_rho(x)
+        hp = self.trunk_p(x)
+
+        u = self.head_u(hu)
+        rho = self.head_rho(hrho)
+        p = self.head_p(hp)
+
+        return torch.cat([u, rho, p], dim=1)
+
 # def simulate_1d_linear_wave_propagation(params: LinearHomo1D = LinearHomo1D(), N_sample_pde=500, N_sample_src=500, N_sample_s=500, test=False, lambda_PDE=1, save_plot=False):
 #     '''
 #     N_sample_pde: (int) the number of sampled points for computing MSE_PDE. 

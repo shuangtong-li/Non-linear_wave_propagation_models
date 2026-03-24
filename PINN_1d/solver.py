@@ -1,11 +1,10 @@
 import torch
 import numpy as np
 import h5py
-import pandas as pd
 
 from params import LinearHomo1D
-from plot_setting import plot_options
-from utils import plot_2d_fixed_t, plot_2d_fixed_x, plot_3d, plot_amplitude
+from plot_setting import PlotOptions
+from utils import plot_2d_all_models, plot_2d_u_rho, plot_2d_pinn
 
 class WavePropagation1D:
     def __init__(self, params: LinearHomo1D = LinearHomo1D()):
@@ -34,17 +33,18 @@ class WavePropagation1D:
         print(f'source position: {self.params.x0}')
         print(f'detector position: {self.params.x_detector}')
 
-        self.p_mendousse = self.load_mendousse_data()
+        self.p_mendousse = self.load_mendousse_data()[:params.Nt]
         self.compute_mendousse_amplitude()
         self.compute_kwave_amplitude()
 
     def load_mendousse_data(self):
-        try:
-            mendousse_data = pd.read_excel(f"data/1d_mendousse_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}.xlsx")
-            p_mendousse = mendousse_data.values.flatten().reshape(-1, 1)
-            return np.array(p_mendousse).flatten()
-        except:
-            print("Warning: Could not load mendousse solution.")
+        filename = f"data/1d_mendousse_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}.mat"
+
+        with h5py.File(filename, "r") as f:
+            p_mendousse = np.array(f["p_mendousse"])
+        p_mendousse = p_mendousse.T
+
+        return p_mendousse.flatten()
 
     def residuals(self, x, t, u, p, rho):
         '''calculte the reisudals of the PDE system:
@@ -248,7 +248,7 @@ class WavePropagation1D:
     def compute_kwave_amplitude(self):
         self.kwave_f_index, self.kwave_f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, self.params.x_px]))
 
-    def plot_model_result(self, pinn, step, plot_options=plot_options(), lambda_PDE=None, save=False, check_x_point=None, save_path=None):
+    def plot_model_result(self, pinn, step, plot_options=PlotOptions(), lambda_PDE=None, save=False, check_x_point=None, save_path=None):
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if check_x_point is None:
             check_x_point = self.params.detector_pos
@@ -256,30 +256,13 @@ class WavePropagation1D:
         else:
             check_x = (check_x_point-1) * self.params.dx
 
-        if plot_options.t_trial is not None:
-            x_plot = torch.tensor(self.x_fd, dtype=torch.float32, device=device).unsqueeze(1)
-            t_plot = torch.full_like(x_plot, float(plot_options.t_trial), device=device)
+        t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
+        x_plot = torch.full_like(t_plot, check_x, device=device)
 
-            x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
-            xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+        x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
+        xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
 
-            with torch.no_grad():
-                pred_plot_hat = pinn(xt_plot_hat)
-                p_pred_x_hat = pred_plot_hat[:, 2].cpu().numpy()
-                p_pred_x = p_pred_x_hat * self.p_scale
-
-            it = int(np.argmin(np.abs(self.t_fd - float(plot_options.t_trial))))
-            p_fd_line = self.p_fd[:, it]
-            
-            plot_2d_fixed_t(self.x_fd, p_pred_x, p_fd_line, step, it*self.params.dt, save=save)
-
-        if plot_options.x_trial:
-            t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
-            x_plot = torch.full_like(t_plot, check_x, device=device)
-
-            x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
-            xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
-
+        if plot_options.p:
             with torch.no_grad():
                 pred_plot_hat = pinn(xt_plot_hat)
                 p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
@@ -287,64 +270,75 @@ class WavePropagation1D:
 
             p_fd_line = self.p_fd[check_x_point-1, :] 
 
-            plot_2d_fixed_x(self.p_mendousse, self.t_fd, p_pred_t, p_fd_line, i=step, x_trial=check_x_point, lambda_PDE=lambda_PDE, save=save, save_path=save_path)
+            plot_2d_all_models(self.p_mendousse, self.t_fd, p_pred_t, p_fd_line, i=step, x_trial=check_x_point, lambda_PDE=lambda_PDE, save=save, save_path=save_path)
         
-        if plot_options.full_plot:
-            pinn.eval()
+        if plot_options.u_rho:
             with torch.no_grad():
-                Xg, Tg = np.meshgrid(self.x_fd, self.t_fd, indexing="ij")
-                xt_full = torch.tensor(np.stack([Xg.ravel() / self.x_scale, Tg.ravel() / self.t_scale], axis=1), dtype=torch.float32, device=device)                
+                pred_plot_hat = pinn(xt_plot_hat)
+
+                u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
+                rho_pred_t_hat = pred_plot_hat[:, 1].cpu().numpy()
+
+                u_pred_t = u_pred_t_hat * self.u_scale
+                rho_pred_t = rho_pred_t_hat * self.rho_scale
+
+            u_fd_line = self.u_fd[check_x_point-1, :] 
+            rho_fd_line = self.rho_fd[check_x_point-1, :] 
+
+            plot_2d_u_rho(self.t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i=step, x_trial=check_x_point, lambda_PDE=lambda_PDE, save=save, save_path=save_path)
+
+        # if plot_options.full_plot:
+        #     pinn.eval()
+        #     with torch.no_grad():
+        #         Xg, Tg = np.meshgrid(self.x_fd, self.t_fd, indexing="ij")
+        #         xt_full = torch.tensor(np.stack([Xg.ravel() / self.x_scale, Tg.ravel() / self.t_scale], axis=1), dtype=torch.float32, device=device)                
                 
-                pred = pinn(xt_full).cpu().numpy()
+        #         pred = pinn(xt_full).cpu().numpy()
 
-                u_pred = pred[:, 0].reshape(self.params.Nx, self.params.Nt) * self.u_scale
-                rho_pred = pred[:, 1].reshape(self.params.Nx, self.params.Nt) * self.rho_scale
-                p_pred = pred[:, 2].reshape(self.params.Nx, self.params.Nt)
+        #         u_pred = pred[:, 0].reshape(self.params.Nx, self.params.Nt) * self.u_scale
+        #         rho_pred = pred[:, 1].reshape(self.params.Nx, self.params.Nt) * self.rho_scale
+        #         p_pred = pred[:, 2].reshape(self.params.Nx, self.params.Nt)
 
-                plot_3d(Xg, Tg, self.p_fd, p_pred, step, label='p', save=save)
-                plot_3d(Xg, Tg, self.u_fd, u_pred, step, label='u', save=save)
-                plot_3d(Xg, Tg, self.rho_fd, rho_pred, step, label='rho', save=save)
+        #         plot_3d(Xg, Tg, self.p_fd, p_pred, step, label='p', save=save)
+        #         plot_3d(Xg, Tg, self.u_fd, u_pred, step, label='u', save=save)
+        #         plot_3d(Xg, Tg, self.rho_fd, rho_pred, step, label='rho', save=save)
 
-            pinn.train()
+        #     pinn.train()
         
-        if plot_options.amplitude:
-            f_index, f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, int(self.params.Nt/2)]))
-            plot_amplitude(f_index, f_value, self.mendousse_f_index, self.mendousse_f_value, self.kwave_f_index, self.kwave_f_value, step, save=save)
+        # if plot_options.amplitude:
+        #     f_index, f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, int(self.params.Nt/2)]))
+        #     plot_amplitude(f_index, f_value, self.mendousse_f_index, self.mendousse_f_value, self.kwave_f_index, self.kwave_f_value, step, save=save)
             
-        # if plot_options.wavefront: 
-            # pinn.eval()
-            # # Characteristic line: x = c0 * t
-            # t_mendousse = t_mendousse_np.flatten()
-            # x_mendousse = params.c0 * t_mendousse
+    def plot_pinn_result_at_x(self, pinn, step, check_x_point=1510, save=False, save_path=None): 
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-            # # Keep only points inside spatial domain
-            # valid_mask = (
-            #     (x_mendousse >= simulation.x_fd[0]) &
-            #     (x_mendousse <= simulation.x_fd[-1])
-            # )
+        t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
+        x_plot = torch.full_like(t_plot, check_x_point * self.params.dx, device=device)
 
-            # x_mendousse_plot = x_mendousse[valid_mask]
-            # t_mendousse_plot = t_mendousse[valid_mask]
+        x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
+        xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
 
-            # if len(x_mendousse_plot) > 0:
-            #     # Convert to tensors
-            #     x_tensor = torch.tensor(x_mendousse_plot, dtype=torch.float32, device=device).unsqueeze(1)
-            #     t_tensor = torch.tensor(t_mendousse_plot, dtype=torch.float32, device=device).unsqueeze(1)
+        with torch.no_grad():
+            pred_plot_hat = pinn(xt_plot_hat)
+            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+            p_pred_t = p_pred_t_hat * self.p_scale
 
-            #     x_hat, t_hat, _, _, _ = simulation.scale(x=x_tensor, t=t_tensor)
-            #     xt_hat = torch.cat([x_hat, t_hat], dim=1)
+        plot_2d_pinn(self.p_mendousse, self.t_fd, p_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path)
 
-            #     with torch.no_grad():
-            #         pred_hat = pinn(xt_hat)
-            #         p_pinn_hat = pred_hat[:, 2]
-            #         p_pinn = (p_pinn_hat * simulation.p_scale).cpu().numpy()
+    def plot_pinn_result_at_t(self, pinn, step, check_x_point=1510, check_t_point=20000, save=False, save_path=None): 
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-            #     # Interpolate mendousse Mendousse solution
-            #     # Exact solution given vs time → map to x=c0*t
-            #     p_mendousse_interp = np.interp(
-            #         x_mendousse_plot,
-            #         params.c0 * t_mendousse_np.flatten(),
-            #         p_mendousse_np.flatten()
-            #     )
-            #     plot_2d_mendousse(x_mendousse_plot, p_pinn, p_mendousse_interp, step)
-            
+        t_plot = torch.arange(0, check_t_point, device=device, dtype=torch.float32).unsqueeze(1) * self.params.dt
+        x_plot = torch.full_like(t_plot, check_x_point * self.params.dx, device=device)
+
+        x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
+        xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+
+        with torch.no_grad():
+            pred_plot_hat = pinn(xt_plot_hat)
+            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+            p_pred_t = p_pred_t_hat * self.p_scale
+
+        p_mendousse = self.load_mendousse_data()[0:check_t_point]
+
+        plot_2d_pinn(p_mendousse, torch.arange(0, check_t_point)*self.params.dt, p_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path)
