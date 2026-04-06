@@ -1,9 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-import torch
 import h5py
-
-from params import LinearHomo1D
 
 def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_PDE=None, save=False, save_path=None):  
     # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
@@ -41,6 +38,8 @@ def plot_2d_fixed_x(p_mendousse, t_fd, p_pred_t, p_fd_line, i, x_trial, lambda_P
         plt.savefig(f"figures/1d_linear_homo/supervised_learning/2d_fixed_x_point_{x_trial}_step_{i}.png", dpi=300)
     else: 
         plt.show()
+    
+    plt.close()
 
 def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
     plt.figure(figsize=(9,4))
@@ -68,6 +67,8 @@ def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
         plt.savefig(f"figures/1d_linear_homo/2d_fixed_t_{t_trial:.2e}_step_{i}.png", dpi=300)
     else: 
         plt.show()
+    
+    plt.close()
 
 def plot_2d_mendousse(xt_mendousse, p_pred_mendousse, p_mendousse_line, i):
     plt.figure(figsize=(9,4))
@@ -92,6 +93,8 @@ def plot_2d_mendousse(xt_mendousse, p_pred_mendousse, p_mendousse_line, i):
     plt.tight_layout()
     plt.show()
 
+    plt.close()
+
 def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p', save=False):
     fig = plt.figure(figsize=(14, 5))
 
@@ -115,6 +118,8 @@ def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p', save=False):
         plt.savefig(f"figures/1d_linear_homo/3d_step_{i}_{label}.png", dpi=300)
     else: 
         plt.show()
+    
+    plt.close()
 
 def load_mat_file(BonA, Nt, Nx):
     with h5py.File(
@@ -146,3 +151,5 @@ def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave
         plt.savefig(f"figures/1d_linear_homo/amplitude_step_{step}.png", dpi=300)
     else:
         plt.show()
+    
+    plt.close()

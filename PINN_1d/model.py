@@ -110,13 +110,16 @@ class SineLayer(nn.Module):
         return torch.sin(self.omega_0 * self.linear(x))
 
 class SIRENPINN(nn.Module):
-    def __init__(self, in_dim=2, hidden=128, layers=4, omega_0=30):
+    def __init__(self, in_dim=2, hidden=128, layers=4):
         super().__init__()
 
+        first_omega_0 = 30
+        hidden_omega_0 = 10
+
         def build_trunk():
-            net = [SineLayer(in_dim, hidden, is_first=True, omega_0=omega_0)]
+            net = [SineLayer(in_dim, hidden, is_first=True, omega_0=first_omega_0)]
             for _ in range(layers - 1):
-                net.append(SineLayer(hidden, hidden, omega_0=omega_0))
+                net.append(SineLayer(hidden, hidden, omega_0=hidden_omega_0))
             return nn.Sequential(*net)
 
         self.trunk_u = build_trunk()
