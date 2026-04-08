@@ -14,10 +14,10 @@ class FourierFeatures(nn.Module):
         return torch.cat([torch.sin(proj), torch.cos(proj)], dim=-1)
 
 class FourierPINN(nn.Module):
-    def __init__(self, in_dim=2, n_freq=64, hidden=128, layers=4):
+    def __init__(self, in_dim=2, n_freq=64, hidden=128, layers=4, scale=10.0):
         super().__init__()
 
-        self.ff = FourierFeatures(in_dim, n_freq)
+        self.ff = FourierFeatures(in_dim, n_freq, scale=scale)
         ff_dim = 2 * n_freq
 
         # trunk for u
