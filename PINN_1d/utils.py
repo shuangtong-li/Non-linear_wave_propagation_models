@@ -121,6 +121,15 @@ def plot_3d(X3, T3, P_true_3d, P_pred_3d, i, label='p', save=False):
     
     plt.close()
 
+def plot_3d_residuals(X, T, Z):
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='3d')
+    ax.plot_surface(X, T, Z)
+    ax.set_xlabel('x')
+    ax.set_ylabel('t')
+    ax.set_zlabel('Residual')
+    plt.show()
+
 def load_mat_file(BonA, Nt, Nx):
     with h5py.File(
         f"data/1d_kWave_BonA_{round(BonA)}_Nt_{Nt}_Nx_{Nx}.mat", "r"

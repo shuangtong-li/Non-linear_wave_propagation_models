@@ -56,6 +56,7 @@ class LinearHomo1D:
     dt: float = 1 / (round(points_per_wavelength / CFL) * source_freq)
     t_end: float = 25e-6
     Nt: int = round(t_end / dt)
+    # print(f"dt: {dt}, dx: {dx}, rho0: {rho0}, c0:{c0}, p0:{p0}, f:{source_freq}")
 
 @dataclass
 class NonlinearHomo1D:

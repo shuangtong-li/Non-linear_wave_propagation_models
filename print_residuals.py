@@ -1,6 +1,5 @@
 import torch
 import numpy as np
-import time
 
 from PINN_1d import *
 
