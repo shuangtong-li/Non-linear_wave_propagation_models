@@ -2,9 +2,9 @@ import torch
 import numpy as np
 import h5py
 
-from params import LinearHomo1D
+from params import LinearHomo1D, LinearHomo1D_set2
 from plot_setting import PlotOptions
-from utils import plot_2d_all_models, plot_2d_u_rho, plot_2d_pinn, plot_2d_pinn_src
+from utils import plot_2d_all_models, plot_2d_u_rho, plot_2d_pinn, plot_2d_pinn_src, plot_3d
 
 class WavePropagation1D:
     def __init__(self, params: LinearHomo1D = LinearHomo1D()):
@@ -33,8 +33,7 @@ class WavePropagation1D:
         print(f'source position: {self.params.x0}')
         print(f'detector position: {self.params.x_detector}')
 
-        # self.p_mendousse = self.load_mendousse_data()
-        self.p_mendousse = self.load_mendousse_data()[:params.Nt]
+        self.p_mendousse = self.load_mendousse_data()
         # self.compute_mendousse_amplitude()
         # self.compute_kwave_amplitude()
 
@@ -116,7 +115,6 @@ class WavePropagation1D:
 
         # div_rho_0 = 0 # for homogeneous cases
 
-        u = u_hat * self.u_scale
         p = p_hat * self.p_scale
         rho = rho_hat * self.rho_scale
 
@@ -153,15 +151,19 @@ class WavePropagation1D:
 
     def compute_simplified_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
         '''calculate the residual of the second-order single wave equation: 
-            d2p/dt2 - c0^2 * d2p/dx2 = 0'''
+            d2p/dt2 - c0^2 * d2p/dx2 - c0^2 * dS_Mdt = 0'''
         dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
         dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
 
         d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
         d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
 
+        x = x_hat * self.x_scale
+        t = t_hat * self.t_scale
+        dS_M_dt = self.dS_M_dt(x, t)
+
         c_eff_sq = (self.params.c0**2) * (self.t_scale**2 / self.x_scale**2)
-        r = d2p_dt2_hat - c_eff_sq * d2p_dx2_hat
+        r = d2p_dt2_hat - c_eff_sq * d2p_dx2_hat - (self.params.c0**2) * dS_M_dt
 
         return r
     
@@ -261,6 +263,11 @@ class WavePropagation1D:
         mask = (x == self.params.x0).float()
         return mask * 2 / (self.params.c0 * self.params.dx) * self.params.p0 * torch.sin(2 * np.pi * self.params.source_freq * t) 
     
+    def dS_M_dt(self, x, t):
+        '''time derivative of the source term S_M in masss conservation. '''
+        mask = (x == self.params.x0).float()
+        return mask * 2 / (self.params.c0 * self.params.dx) * self.params.p0 * (2 * np.pi * self.params.source_freq) * torch.cos(2 * np.pi * self.params.source_freq * t)
+
     def pressure_source(self, x, t): 
         '''pressure source at the source point. '''
         mask = (x == self.params.x0).float()        
@@ -306,7 +313,7 @@ class WavePropagation1D:
     def compute_kwave_amplitude(self):
         self.kwave_f_index, self.kwave_f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, self.params.x_px]))
 
-    def plot_model_result(self, pinn, step, plot_options=PlotOptions(), lambda_PDE=None, save=False, check_x_point=None, save_path=None):
+    def plot_pinn_result_at_fixed_x_against_kwave(self, pinn, step, check_x_point=None, save_path=None):
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if check_x_point is None:
             check_x_point = self.params.detector_pos
@@ -320,30 +327,28 @@ class WavePropagation1D:
         x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
         xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
 
-        if plot_options.p:
-            with torch.no_grad():
-                pred_plot_hat = pinn(xt_plot_hat)
-                p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
-                p_pred_t = p_pred_t_hat * self.p_scale
+        with torch.no_grad():
+            pred_plot_hat = pinn(xt_plot_hat)
+            u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
+            rho_pred_t_hat = pred_plot_hat[:, 1].cpu().numpy()
+            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+            
+            p_pred_t = p_pred_t_hat * self.p_scale
+            u_pred_t = u_pred_t_hat * self.u_scale
+            rho_pred_t = rho_pred_t_hat * self.rho_scale
 
-            p_fd_line = self.p_fd[check_x_point-1, :] 
-
-            plot_2d_all_models(self.p_mendousse, self.t_fd, p_pred_t, p_fd_line, i=step, x_trial=check_x_point, lambda_PDE=lambda_PDE, save=save, save_path=save_path)
+        p_fd_line = self.p_fd[check_x_point-1, :] 
+        u_fd_line = self.u_fd[check_x_point-1, :] 
+        rho_fd_line = self.rho_fd[check_x_point-1, :] 
         
-        if plot_options.u_rho:
-            with torch.no_grad():
-                pred_plot_hat = pinn(xt_plot_hat)
+        # c0_2rho_pinn = rho_pred_t_hat * (self.params.c0**2) * self.rho_scale
+        # c0_2rho_kwave = self.rho_fd[check_x_point-1, :] * (self.params.c0**2)
 
-                u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
-                rho_pred_t_hat = pred_plot_hat[:, 1].cpu().numpy()
+        p_mendousse = self.p_mendousse[::2]
+        p_mendousse = p_mendousse[:10000]
 
-                u_pred_t = u_pred_t_hat * self.u_scale
-                rho_pred_t = rho_pred_t_hat * self.rho_scale
-
-            u_fd_line = self.u_fd[check_x_point-1, :] 
-            rho_fd_line = self.rho_fd[check_x_point-1, :] 
-
-            plot_2d_u_rho(self.t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i=step, x_trial=check_x_point, lambda_PDE=lambda_PDE, save=save, save_path=save_path)
+        plot_2d_all_models(p_mendousse, self.t_fd, p_pred_t, p_fd_line, i=step, check_x_point=check_x_point,  save_path=save_path)
+        plot_2d_u_rho(self.t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i=step, check_x_point=check_x_point, save_path=save_path)
 
         # if plot_options.full_plot:
         #     pinn.eval()
@@ -367,7 +372,7 @@ class WavePropagation1D:
         #     f_index, f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, int(self.params.Nt/2)]))
         #     plot_amplitude(f_index, f_value, self.mendousse_f_index, self.mendousse_f_value, self.kwave_f_index, self.kwave_f_value, step, save=save)
             
-    def plot_pinn_result_at_x(self, pinn, step, check_x_point=1510, save=False, save_path=None): 
+    def plot_pinn_result_at_fixed_t(self, pinn, step, check_x_point=1510, save=False, save_path=None): 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
@@ -383,7 +388,7 @@ class WavePropagation1D:
 
         plot_2d_pinn(self.p_mendousse, self.t_fd, p_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path)
 
-    def plot_pinn_result_at_t(self, pinn, step, check_x_point=1510, check_t_point=20000, save=False, save_path=None): 
+    def plot_pinn_result_at_fixed_x_against_exact_solution(self, pinn, step, check_x_point=1510, check_t_point=20000, plot_options=PlotOptions(), save=False, save_path=None): 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         t_max = check_t_point * self.params.dt
@@ -395,31 +400,43 @@ class WavePropagation1D:
         x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
         xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
 
-        with torch.no_grad():
-            pred_plot_hat = pinn(xt_plot_hat)
-            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+        pred_plot_hat = pinn(xt_plot_hat)
+
+        if plot_options.p:
+            with torch.no_grad():
+                p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+
             p_pred_t = p_pred_t_hat * self.p_scale
+            t_ref = torch.linspace(0, t_max, num_points)
 
-        t_ref = torch.linspace(0, t_max, num_points)
-        p_mendousse = self.load_mendousse_data()[0:num_points]
+            save_path_p = save_path.replace(".png", "_p.png")
+            plot_2d_pinn(self.p_mendousse[0:num_points], t_ref, p_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path_p, label='p')
+        
+        if plot_options.u:
+            with torch.no_grad():
+                u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
 
-        plot_2d_pinn(p_mendousse, t_ref, p_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path)
+            u_pred_t = u_pred_t_hat * self.u_scale
+            t_ref = torch.linspace(0, t_max, num_points)
+            save_path_u = save_path.replace(".png", "_u.png")
+            plot_2d_pinn(self.p_mendousse[0:num_points], t_ref, u_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path_u, label='u')
+        
+        if plot_options.rho:
+            with torch.no_grad():
+                rho_pred_t_hat = pred_plot_hat[:, 1].cpu().numpy()
 
-    def plot_source_point(self, pinn, step, check_t_point=20000, save=False, save_path=None): 
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            rho_pred_t = rho_pred_t_hat * self.rho_scale
+            t_ref = torch.linspace(0, t_max, num_points)
+            rho_exact = self.p_mendousse[0:num_points] / (self.params.c0**2)
 
-        t_plot = torch.arange(0, check_t_point, device=device, dtype=torch.float32).unsqueeze(1) * self.params.dt
-        x_plot = torch.full_like(t_plot, self.params.x0, device=device)
+            save_path_rho = save_path.replace(".png", "_rho.png")
+            plot_2d_pinn(rho_exact, t_ref, rho_pred_t, i=step, check_x_point=check_x_point, save=save, save_path=save_path_rho, label='rho')
+        
+        if plot_options.p and plot_options.rho:
+            r3 = p_pred_t - self.params.c0**2 * rho_pred_t
 
-        x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
-        xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+            save_path_r3 = save_path.replace(".png", "_r3.png")
+            exact_r3 = np.zeros_like(r3)
+            plot_2d_pinn(exact_r3, t_ref, r3, i=step, check_x_point=check_x_point, save=save, save_path=save_path_r3, label='r3')
 
-        with torch.no_grad():
-            pred_plot_hat = pinn(xt_plot_hat)
-            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
-            p_pred_t = p_pred_t_hat * self.p_scale
-
-        p_mendousse = self.load_mendousse_data()[0:check_t_point]
-        S_M = self.S_M(x_plot, t_plot)
-
-        plot_2d_pinn_src(p_mendousse, torch.arange(0, check_t_point)*self.params.dt, p_pred_t, S_M, i=step, check_x_point=10, save=save, save_path=save_path)
+    
