@@ -1,0 +1,15 @@
+__pycache__/
+local*
+env
+**/logs**
+data
+data_mse
+*.png
+!image.png
+*.h5
+*.mat
+checkpoint
+*workshop*/
+*toolbox*/
+*.job
+*.log
