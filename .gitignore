@@ -4,6 +4,7 @@ venv/
 **/logs**/
 data/
 data_mse/
+torchfix/
 *.png
 !image.png
 *.h5
