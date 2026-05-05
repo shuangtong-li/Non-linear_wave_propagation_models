@@ -1,9 +1,9 @@
 __pycache__/
 local*
-env
-**/logs**
-data
-data_mse
+venv/
+**/logs**/
+data/
+data_mse/
 *.png
 !image.png
 *.h5

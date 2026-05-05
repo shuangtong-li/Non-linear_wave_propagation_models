@@ -852,8 +852,16 @@ class PINNTrainer():
         mse_r1 = r1**2
         mse_r2 = r2**2
         mse_r3 = r3**2
-
-        print(f"FD-kWave at x_pos {x_point} | MSE of residuals: r1 {(mse_r1.mean().item()):.4e}, r2 {(mse_r2.mean().item()):.4e}, r3 {(mse_r3.mean().item()):.4e}")
+        print(f"FD-kWave at x_pos {x_point} | MSE of residuals: "
+              f"r1 {(mse_r1.mean().item()):.4e}, "
+              f"r2 {(mse_r2.mean().item()):.4e}, "
+              f"r3 {(mse_r3.mean().item()):.4e}")
+        print(
+            f"FD-kWave at x_pos {x_point} | MSE of residuals for the last 3000 time steps: "
+            f"r1 {(mse_r1[-3000:].mean().item()):.4e}, "
+            f"r2 {(mse_r2[-3000:].mean().item()):.4e}, "
+            f"r3 {(mse_r3[-3000:].mean().item()):.4e}"
+        )
 
         return r1, r2, r3, mse_r1, mse_r2, mse_r3
     
@@ -861,21 +869,409 @@ class PINNTrainer():
         ht = self.params.dt
         hx = self.params.dx
 
-        # random integer indices
         x_idx = torch.randint(x_min, x_max, (N_sample,), device=self.device)
         t_idx = torch.randint(t_min, t_max, (N_sample,), device=self.device)
 
-        # gather values
-        u_c = torch.tensor(self.solver.u_fd[x_idx, t_idx], dtype=torch.float32, device=self.device)
-        rho_c = torch.tensor(self.solver.rho_fd[x_idx, t_idx], dtype=torch.float32, device=self.device)
-        p_c = torch.tensor(self.solver.p_fd[x_idx, t_idx], dtype=torch.float32, device=self.device)
+        u_fd = torch.tensor(self.solver.u_fd, dtype=torch.float32, device=self.device)
+        rho_fd = torch.tensor(self.solver.rho_fd, dtype=torch.float32, device=self.device)
+        p_fd = torch.tensor(self.solver.p_fd, dtype=torch.float32, device=self.device)
 
-        # neighbors (space)
-        u_b = torch.tensor(self.solver.u_fd[x_idx - 1, t_idx], dtype=torch.float32, device=self.device)
-        u_f = torch.tensor(self.solver.u_fd[x_idx + 1, t_idx], dtype=torch.float32, device=self.device)
+        '''spatial neighbors'''
+        u_c = u_fd[x_idx, t_idx]
+        rho_c = rho_fd[x_idx, t_idx]
+        p_c = p_fd[x_idx, t_idx]
 
-        p_b = torch.tensor(self.solver.p_fd[x_idx - 1, t_idx], dtype=torch.float32, device=self.device)
-        p_f = torch.tensor(self.solver.p_fd[x_idx + 1, t_idx], dtype=torch.float32, device=self.device)
+        u_b = u_fd[x_idx - 1, t_idx]
+        u_f = u_fd[x_idx + 1, t_idx]
 
-        # neighbors (time)
+        p_b = p_fd[x_idx - 1, t_idx]
+        p_f = p_fd[x_idx + 1, t_idx]
+
+        '''time neighbors'''
+        u_t_b = u_fd[x_idx, t_idx - 1]
+        u_t_f = u_fd[x_idx, t_idx + 1]
+
+        rho_t_b = rho_fd[x_idx, t_idx - 1]
+        rho_t_f = rho_fd[x_idx, t_idx + 1]
+
+        '''derivatives'''
+        dudt = (u_t_f - u_t_b) / (2 * ht)
+        drhodt = (rho_t_f - rho_t_b) / (2 * ht)
+
+        div_p = (p_f - p_b) / (2 * hx)
+        div_u = (u_f - u_b) / (2 * hx)
+
+        '''residuals'''
+        r1 = dudt + (1.0 / self.params.rho0) * div_p
+        r2 = drhodt + self.params.rho0 * div_u 
+        r3 = p_c - self.params.c0**2 * rho_c
+
+        mse_r1 = r1**2
+        mse_r2 = r2**2
+        mse_r3 = r3**2
+
+        print(
+            f"Random FD-kWave residuals | "
+            f"r1 {mse_r1.mean().item():.4e}, "
+            f"r2 {mse_r2.mean().item():.4e}, "
+            f"r3 {mse_r3.mean().item():.4e}"
+        )
+
+        return r1, r2, r3, mse_r1, mse_r2, mse_r3
+
+    def calculate_single_residual_FD_kwave_random(self, N_sample, x_min, x_max, t_min, t_max):
+        ht = self.params.dt
+        hx = self.params.dx
+
+        x_idx = torch.randint(x_min, x_max, (N_sample,), device=self.device)
+        t_idx = torch.randint(t_min, t_max, (N_sample,), device=self.device)
+
+        p_fd = torch.tensor(self.solver.p_fd, dtype=torch.float32, device=self.device)
+
+        '''spatial neighbors'''
+        p_c = p_fd[x_idx, t_idx]
+        p_b = p_fd[x_idx - 1, t_idx]
+        p_f = p_fd[x_idx + 1, t_idx]
+
+        '''time neighbors'''
+        p_t_b = p_fd[x_idx, t_idx - 1]
+        p_t_f = p_fd[x_idx, t_idx + 1]
+
+        '''derivatives'''
+        d2p_dx2 = (p_f - 2 * p_c + p_b) / (hx**2)
+        d2p_dt2 = (p_t_f - 2 * p_c + p_t_b) / (ht**2)
+
+        '''residual'''
+        r = d2p_dt2 - (self.params.c0**2) * d2p_dx2
+
+        mse_r = r**2
+
+        print(
+            f"Random FD-kWave residuals | "
+            f"r {mse_r.mean().item():.4e}"
+        )
+
+        return r, mse_r
+
+    def eval_model(self, x, t, pinn):
+        x_hat, t_hat, _, _, _ = self.solver.scale(x=x, t=t)
+        xt_hat = torch.cat([x_hat, t_hat], dim=1)
+        pred = pinn(xt_hat)
+
+        u_hat = pred[:,0:1]
+        rho_hat = pred[:,1:2]
+        p_hat = pred[:,2:3]
+
+        x,t,u,rho,p = self.solver.rescale(
+            x_hat=x_hat, t_hat=t_hat,
+            u_hat=u_hat, rho_hat=rho_hat, p_hat=p_hat
+        )
+        return u.squeeze(), rho.squeeze(), p.squeeze()
+
+    def plot_residuals_at_x(self, i, r1_ph, r2_ph, r3_ph, t_physics, x_point, y_limit=None, save_path=None): 
+        t_plot = t_physics.detach().cpu().numpy().flatten()
+        r1_plot = r1_ph.detach().cpu().numpy().flatten()
+        r2_plot = r2_ph.detach().cpu().numpy().flatten()
+        r3_plot = r3_ph.detach().cpu().numpy().flatten()
+
+        fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True, sharey=True)
+
+        # ---- r1 ----
+        axes[0].plot(t_plot, r1_plot)
+        axes[0].set_ylabel("r1")
+        axes[0].set_title(f"Residuals vs time at x = {x_point}, Step {i}")
+
+        # ---- r2 ----
+        axes[1].plot(t_plot, r2_plot)
+        axes[1].set_ylabel("r2")
+
+        # ---- r3 ----
+        axes[2].plot(t_plot, r3_plot)
+        axes[2].set_ylabel("r3")
+        axes[2].set_xlabel("t")
+
+        if y_limit is not None:
+            for ax in axes:
+                ax.set_ylim([-y_limit, y_limit])
+
+        plt.tight_layout()
+
+        if save_path is not None: 
+            plt.savefig(save_path, dpi=300)
+        else: 
+            plt.show()
+
+        plt.close(fig)
+    
+    def plot_mse_at_x(self, i, r1_ph, r2_ph, r3_ph, t_physics, x_point, y_limit=None, save_path=None): 
+        r1_mse = (r1_ph**2).mean(dim=1)
+        r2_mse = (r2_ph**2).mean(dim=1)
+        r3_mse = (r3_ph**2).mean(dim=1)
+
+        t_plot = t_physics.detach().cpu().numpy().flatten()
+        r1_plot = r1_mse.detach().cpu().numpy().flatten()
+        r2_plot = r2_mse.detach().cpu().numpy().flatten()
+        r3_plot = r3_mse.detach().cpu().numpy().flatten()
+
+        fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True, sharey=True)
+
+        # ---- r1 ----
+        axes[0].plot(t_plot, r1_plot)
+        axes[0].set_ylabel("r1")
+        axes[0].set_title(f"MSE of Residuals vs time at x = {x_point}, Step {i}")
+
+        # ---- r2 ----
+        axes[1].plot(t_plot, r2_plot)
+        axes[1].set_ylabel("r2")
+
+        # ---- r3 ----
+        axes[2].plot(t_plot, r3_plot)
+        axes[2].set_ylabel("r3")
+        axes[2].set_xlabel("t")
+
+        if y_limit is not None:
+            for ax in axes:
+                ax.set_ylim([-y_limit, y_limit])
+
+        plt.tight_layout()
+
+        if save_path is not None: 
+            plt.savefig(save_path, dpi=300)
+        else: 
+            plt.show()
+
+        plt.close(fig)
+    
+    def compare_two_residuals_at_x(self, i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, t_physics, x_point, model='FFE', save=False): 
+        t_plot = t_physics.detach().cpu().numpy().flatten()
+        r1_auto = r1_auto_pinn.detach().cpu().numpy().flatten()
+        r2_auto = r2_auto_pinn.detach().cpu().numpy().flatten()
+        r3_auto = r3_auto_pinn.detach().cpu().numpy().flatten()
+        r1_fd = r1_fd_pinn.detach().cpu().numpy().flatten()
+        r2_fd = r2_fd_pinn.detach().cpu().numpy().flatten()
+        r3_fd = r3_fd_pinn.detach().cpu().numpy().flatten()
+
+        fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
+
+        # ---- r1 ----
+        axes[0].plot(t_plot, r1_auto, color='red', label='Autograd from PINN results')
+        axes[0].plot(t_plot, r1_fd, color='blue', linestyle='--', label='FD from K-Wave results')
+        axes
+        axes[0].set_ylabel("r1")
+        axes[0].set_title(f"Residuals vs time at x coordinate {x_point}, Step {i}")
+
+        # ---- r2 ----
+        axes[1].plot(t_plot, r2_auto, color='red', label='Autograd')
+        axes[1].plot(t_plot, r2_fd, color='blue', linestyle='--', label='FD')
+        axes[1].set_ylabel("r2")
+
+        # ---- r3 ----
+        axes[2].plot(t_plot, r3_auto, color='red', label='Autograd')
+        axes[2].plot(t_plot, r3_fd, color='blue', linestyle='--', label='FD')
+        axes[2].set_ylabel("r3")
+        axes[2].set_xlabel("t")
+
+        axes[0].legend()
+        plt.tight_layout()
+
+        if save: 
+            plt.savefig(f"figures/1d_linear_homo/compare_FD_autograd/{model}/compare_two_residuals_x_{x_point}.png", dpi=300)
+        else: 
+            plt.show()
+        
+        plt.close(fig)
+    
+    def compare_two_residuals_at_x(self, i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, t_physics, x_point, model='FFE', save=False): 
+        t_plot = t_physics.detach().cpu().numpy().flatten()
+        r1_auto = r1_auto_pinn.detach().cpu().numpy().flatten()
+        r2_auto = r2_auto_pinn.detach().cpu().numpy().flatten()
+        r3_auto = r3_auto_pinn.detach().cpu().numpy().flatten()
+        r1_fd = r1_fd_pinn.detach().cpu().numpy().flatten()
+        r2_fd = r2_fd_pinn.detach().cpu().numpy().flatten()
+        r3_fd = r3_fd_pinn.detach().cpu().numpy().flatten()
+
+        fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
+
+        # ---- r1 ----
+        axes[0].plot(t_plot, r1_auto, color='red', label='Autograd from PINN results')
+        axes[0].plot(t_plot, r1_fd, color='blue', linestyle='--', label='FD from K-Wave results')
+        axes
+        axes[0].set_ylabel("r1")
+        axes[0].set_title(f"Residuals vs time at x coordinate {x_point}, Step {i}")
+
+        # ---- r2 ----
+        axes[1].plot(t_plot, r2_auto, color='red', label='Autograd')
+        axes[1].plot(t_plot, r2_fd, color='blue', linestyle='--', label='FD')
+        axes[1].set_ylabel("r2")
+
+        # ---- r3 ----
+        axes[2].plot(t_plot, r3_auto, color='red', label='Autograd')
+        axes[2].plot(t_plot, r3_fd, color='blue', linestyle='--', label='FD')
+        axes[2].set_ylabel("r3")
+        axes[2].set_xlabel("t")
+
+        axes[0].legend()
+        plt.tight_layout()
+
+        if save: 
+            plt.savefig(f"figures/1d_linear_homo/compare_FD_autograd/{model}/compare_two_residuals_x_{x_point}.png", dpi=300)
+        else: 
+            plt.show()
+        
+        plt.close(fig)
+    
+    def compare_two_residuals_at_x(self, i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, t_physics, x_point, model='FFE', save=False): 
+        t_plot = t_physics.detach().cpu().numpy().flatten()
+        r1_auto = r1_auto_pinn.detach().cpu().numpy().flatten()
+        r2_auto = r2_auto_pinn.detach().cpu().numpy().flatten()
+        r3_auto = r3_auto_pinn.detach().cpu().numpy().flatten()
+        r1_fd = r1_fd_pinn.detach().cpu().numpy().flatten()
+        r2_fd = r2_fd_pinn.detach().cpu().numpy().flatten()
+        r3_fd = r3_fd_pinn.detach().cpu().numpy().flatten()
+
+        fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
+
+        # ---- r1 ----
+        axes[0].plot(t_plot, r1_auto, color='red', label='Autograd from PINN results')
+        axes[0].plot(t_plot, r1_fd, color='blue', linestyle='--', label='FD from K-Wave results')
+        axes
+        axes[0].set_ylabel("r1")
+        axes[0].set_title(f"Residuals vs time at x coordinate {x_point}, Step {i}")
+
+        # ---- r2 ----
+        axes[1].plot(t_plot, r2_auto, color='red', label='Autograd')
+        axes[1].plot(t_plot, r2_fd, color='blue', linestyle='--', label='FD')
+        axes[1].set_ylabel("r2")
+
+        # ---- r3 ----
+        axes[2].plot(t_plot, r3_auto, color='red', label='Autograd')
+        axes[2].plot(t_plot, r3_fd, color='blue', linestyle='--', label='FD')
+        axes[2].set_ylabel("r3")
+        axes[2].set_xlabel("t")
+
+        axes[0].legend()
+        plt.tight_layout()
+
+        if save: 
+            plt.savefig(f"figures/1d_linear_homo/compare_FD_autograd/{model}/compare_two_residuals_x_{x_point}.png", dpi=300)
+        else: 
+            plt.show()
+        
+        plt.close(fig)
+
+    def compare_two_mse_at_x(self, i, mse_r1_auto_pinn, mse_r2_auto_pinn, mse_r3_auto_pinn, mse_r1_fd_kwave, mse_r2_fd_kwave, mse_r3_fd_kwave, t_physics, x_point, model='FFE', save=False): 
+            t_plot = t_physics.detach().cpu().numpy().flatten()
+            mse_r1_auto = mse_r1_auto_pinn.detach().cpu().numpy().flatten()
+            mse_r2_auto = mse_r2_auto_pinn.detach().cpu().numpy().flatten()
+            mse_r3_auto = mse_r3_auto_pinn.detach().cpu().numpy().flatten()
+            mse_r1_fd = mse_r1_fd_kwave.detach().cpu().numpy().flatten()
+            mse_r2_fd = mse_r2_fd_kwave.detach().cpu().numpy().flatten()
+            mse_r3_fd = mse_r3_fd_kwave.detach().cpu().numpy().flatten()
+
+            fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
+
+            # ---- r1 ----
+            axes[0].plot(t_plot, mse_r1_auto, color='red', label='Autograd from PINN results')
+            axes[0].plot(t_plot, mse_r1_fd, color='blue', linestyle='--', label='FD from K-Wave results')
+            axes
+            axes[0].set_ylabel("r1")
+            axes[0].set_title(f"Residuals vs time at x coordinate {x_point}, Step {i}")
+
+            # ---- r2 ----
+            axes[1].plot(t_plot, mse_r2_auto, color='red', label='Autograd')
+            axes[1].plot(t_plot, mse_r2_fd, color='blue', linestyle='--', label='FD')
+            axes[1].set_ylabel("r2")
+
+            # ---- r3 ----
+            axes[2].plot(t_plot, mse_r3_auto, color='red', label='Autograd')
+            axes[2].plot(t_plot, mse_r3_fd, color='blue', linestyle='--', label='FD')
+            axes[2].set_ylabel("r3")
+            axes[2].set_xlabel("t")
+
+            axes[0].legend()
+            plt.tight_layout()
+
+            if save: 
+                plt.savefig(f"figures/1d_linear_homo/compare_FD_autograd/{model}/compare_two_mse_x_{x_point}.png", dpi=300)
+            else: 
+                plt.show()
+            
+            plt.close(fig)
+    
+    def compare_three_residuals_at_x(self, i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, r1_fd_kwave, r2_fd_kwave, r3_fd_kwave, t_physics, x_point, model='FFE', save=False): 
+        t_plot = t_physics.detach().cpu().numpy().flatten()
+        r1_auto = r1_auto_pinn.detach().cpu().numpy().flatten()
+        r2_auto = r2_auto_pinn.detach().cpu().numpy().flatten()
+        r3_auto = r3_auto_pinn.detach().cpu().numpy().flatten()
+        r1_fd = r1_fd_pinn.detach().cpu().numpy().flatten()
+        r2_fd = r2_fd_pinn.detach().cpu().numpy().flatten()
+        r3_fd = r3_fd_pinn.detach().cpu().numpy().flatten()
+        r1_kwave = r1_fd_kwave.detach().cpu().numpy().flatten()
+        r2_kwave = r2_fd_kwave.detach().cpu().numpy().flatten()
+        r3_kwave = r3_fd_kwave.detach().cpu().numpy().flatten()
+
+        fig, axes = plt.subplots(3, 1, figsize=(8, 8), sharex=True)
+
+        # ---- r1 ----
+        axes[0].plot(t_plot, r1_auto, color='red', label='Autograd from PINN results')
+        axes[0].plot(t_plot, r1_fd, color='blue', linestyle='--', label='FD from PINN results')
+        axes[0].plot(t_plot, r1_kwave, color='black', linestyle='--', label='FD from K-wave results')
+        axes
+        axes[0].set_ylabel("r1")
+        axes[0].set_title(f"Residuals vs time at x coordinate {x_point}, Step {i}")
+
+        # ---- r2 ----
+        axes[1].plot(t_plot, r2_auto, color='red', label='Autograd')
+        axes[1].plot(t_plot, r2_fd, color='blue', linestyle='--', label='FD')
+        axes[1].plot(t_plot, r2_kwave, color='black', linestyle='--', label='FD from K-wave results')   
+        axes[1].set_ylabel("r2")
+
+        # ---- r3 ----
+        axes[2].plot(t_plot, r3_auto, color='red', label='Autograd')
+        axes[2].plot(t_plot, r3_fd, color='blue', linestyle='--', label='FD')
+        axes[2].plot(t_plot, r3_kwave, color='black', linestyle='--', label='FD from K-wave results')
+        axes[2].set_ylabel("r3")
+        axes[2].set_xlabel("t")
+
+        axes[0].legend()
+        plt.tight_layout()
+
+        if save: 
+            plt.savefig(f"figures/1d_linear_homo/compare_FD_autograd/{model}/compare_full_residuals_x_{x_point}.png", dpi=300)
+        else: 
+            plt.show()
+        
+        plt.close(fig)
+
+    def compare_residual_autograd_fd_for_pinn(self, N_x, N_t, x_point, load_path='checkpoint/model/checkpoint_500000.pt', model='FFE'):  
+        x_value = (x_point-1)*self.params.dx
+        pinn, _, i = self.load_pinn(start_point=None, load_path=load_path, model=model)
+        
+        r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, t_physics = self.calculate_residuals_at_x(pinn, N_t, x_value)
+        r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, = self.calculate_residuals_FD(pinn, N_x, N_t, x_value)
+        self.compare_two_residuals_at_x(i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, t_physics, x_point, model=model, save=True)
+
+    def compare_residual_kwave_autograd(self, x_point, load_path='checkpoint/model/checkpoint_500000.pt', model='FFE'):     
+        x_value = round((x_point-1)*self.params.dx, 10)
+        pinn, _, i = self.load_pinn(start_point=None, load_path=load_path, model=model)
+
+        r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, t_physics, mse_r1_auto_pinn, mse_r2_auto_pinn, mse_r3_auto_pinn = self.calculate_residuals_at_x(pinn, self.params.Nt, x_value)
+        r1_fd_kwave, r2_fd_kwave, r3_fd_kwave, mse_r1_fd_kwave, mse_r2_fd_kwave, mse_r3_fd_kwave = self.calculate_residuals_FD_kwave(x_point)
+        self.compare_two_residuals_at_x(i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_kwave, r2_fd_kwave, r3_fd_kwave, t_physics, x_point, model=model, save=True)
+        self.compare_two_mse_at_x(i, mse_r1_auto_pinn, mse_r2_auto_pinn, mse_r3_auto_pinn, mse_r1_fd_kwave, mse_r2_fd_kwave, mse_r3_fd_kwave, t_physics, x_point, model=model, save=True)
+
+    def compare_residual_all(self, x_point, model='FFE'):     
+        x_value = (x_point-1)*self.params.dx   
+        pinn, _, i = self.load_pinn(start_point=None, end_point=500000)
+
+        r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, t_physics = self.calculate_residuals_at_x(pinn, self.params.Nt, x_value)
+        r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, = self.calculate_residuals_FD(pinn, self.params.Nx, self.params.Nt, x_value)
+        r1_fd_kwave, r2_fd_kwave, r3_fd_kwave = self.calculate_residuals_FD_kwave(x_point)
+        self.compare_three_residuals_at_x(i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, r1_fd_kwave, r2_fd_kwave, r3_fd_kwave, t_physics, x_point, model=model, save=True)
+    
+    def print_boundary_loss_at_x(self, x_point, load_path='checkpoint/model/checkpoint_500000.pt', model='FFE'): 
+        pinn, _, _ = self.load_pinn(start_point=None, load_path=load_path, model=model)
+        loss, mse_u, mse_rho, mse_p= self.compute_boundary_loss_at_x(pinn, x_point)
+        print(f"Boundary loss at x_point {x_point}: total {loss:.4e}, mse_u {mse_u:.4e}, mse_rho {mse_rho:.4e}, mse_p {mse_p:.4e}")
+
 

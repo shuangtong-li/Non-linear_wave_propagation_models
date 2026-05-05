@@ -2,17 +2,22 @@ clearvars;
 
 %% parameters
 params = jsondecode(fileread('params.json'));
-p0 = params.LinearHomo1D.p0;
-c0 = params.LinearHomo1D.c0;
-rho0 = params.LinearHomo1D.rho0;
-alpha_0 = params.LinearHomo1D.alpha_0;
-sigma = params.LinearHomo1D.sigma;
-source_freq = params.LinearHomo1D.source_freq;
-points_per_wavelength = params.LinearHomo1D.points_per_wavelength;
-wavelength_separation = params.LinearHomo1D.wavelength_separation;
-pml_size = params.LinearHomo1D.pml_size;
-pml_alpha = params.LinearHomo1D.pml_alpha;
-CFL = params.LinearHomo1D.CFL;
+
+model_type = 'LinearHomo1D_2'; 
+%model_type = 'NonlinearHomo1D'; 
+model_params = params.(model_type); 
+
+p0 = model_params.p0;
+c0 = model_params.c0;
+rho0 = model_params.rho0;
+alpha_0 = model_params.alpha_0;
+sigma = model_params.sigma;
+source_freq = model_params.source_freq;
+points_per_wavelength = model_params.points_per_wavelength;
+wavelength_separation = model_params.wavelength_separation;
+pml_size = model_params.pml_size;
+pml_alpha = model_params.pml_alpha;
+CFL = model_params.CFL;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
@@ -76,9 +81,23 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d.mat', round(BonA), Nt, Nx);
-fullpath = fullfile(data_dir, filename);
+basename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d', round(BonA), Nt, Nx);
+fullpath = fullfile(data_dir, [basename, '.mat']);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');
 disp(['Saved k-Wave results to ', fullpath]);
 
+%% save as excel
+xls_fullpath = fullfile(data_dir, [basename, '.xlsx']);
+row_idx = 1:Nx;
+col_idx = (Nt-200):Nt;
+
+p_data = sensor_data.p(row_idx, col_idx);
+u_data = sensor_data.ux(row_idx, col_idx);
+rho_data = sensor_data.rhox(row_idx, col_idx);
+
+writematrix(p_data, xls_fullpath, 'Sheet', 'Pressure_p');
+writematrix(u_data, xls_fullpath, 'Sheet', 'Velocity_u');
+writematrix(rho_data, xls_fullpath, 'Sheet', 'Density_rho');
+
+disp(['Saved Excel file to ', xls_fullpath]);

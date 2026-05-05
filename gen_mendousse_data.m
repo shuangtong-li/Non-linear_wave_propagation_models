@@ -3,8 +3,8 @@ clearvars;
 %% parameters
 params = jsondecode(fileread('params.json'));
 
-%model_type = 'LinearHomo1D'; 
-model_type = 'NonlinearHomo1D'; 
+model_type = 'LinearHomo1D_2'; 
+%model_type = 'NonlinearHomo1D'; 
 model_params = params.(model_type); 
 
 p0 = model_params.p0;
@@ -53,7 +53,7 @@ input_args = {'PlotFreq', 20, 'PlotScale', [-1, 1] * p0 * 1.05, ...
 
 %% time
 points_per_period = round(points_per_wavelength / CFL);
-dt = 1 / (points_per_period * source_freq);
+dt = 1 / (points_per_period * source_freq) / 2;
 t_end = 25e-6;
 Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
@@ -65,5 +65,5 @@ source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 %sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 
 %% mendousse
-t_axis = (0:Nt-1) .* dt; 
+t_axis = (0:(2*Nt-1)) .* dt; 
 func_mendousse(x * ones(size(t_axis)), t_axis, Nx, source_freq, p0, c0, rho0, BonA, alpha_0)

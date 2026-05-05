@@ -3,12 +3,9 @@ function func_mendousse(x_axis, t_axis, Nx, source_freq, p0, c0, rho0, BonA, alp
     if isnan(p_mendousse(1,1)) 
         disp('Warning: The Mendousse solution returned NaN values. Please check the input parameters.'); 
     end 
-
-    data_table = array2table(p_mendousse); 
-    data_table.Properties.VariableNames = compose('Point_%d', 1:size(p_mendousse, 2)); 
     
-    Nt = length(t_axis);
-    filename = sprintf('data\\1d_mendousse_BonA_%d_Nt_%d_Nx_%d.xlsx', round(BonA), Nt, Nx); 
-    writetable(data_table, filename); 
+    Nt = length(t_axis)/2;
+    filename = sprintf('data\\1d_mendousse_BonA_%d_Nt_%d_Nx_%d.mat', round(BonA), Nt, Nx); 
+    save(filename, 'p_mendousse', 'x_axis', 't_axis', '-v7.3');
     fprintf('Saved mendousse solution to %s\n', filename); 
 end

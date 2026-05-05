@@ -18,9 +18,9 @@ test = PINNTrainer(LinearHomo1D())
 
 # for x_point in np.arange(10, 1011, 100):
     # test.compare_residual_all(x_point)
-    # test.compare_residual_autograd_fd_for_pinn(N_x, N_t, x_point, load_path=load_path, model=model)
-    # test.compare_residual_kwave_autograd(x_point, load_path=load_path, model=model)
+#     test.compare_residual_autograd_fd_for_pinn(N_x, N_t, x_point, load_path=load_path, model=model)
+#     test.compare_residual_kwave_autograd(x_point, load_path=load_path, model=model)
 # test.print_boundary_loss_at_x(x_point, load_path=load_path, model=model)
 
-test.calculate_residuals_FD_kwave_random(N_sample=50000, x_min=20, x_max=1519, t_min=8000, t_max=9999)
-# test.calculate_residuals_FD_kwave_simplified_pde_random(N_sample=50000, x_min=20, x_max=1519, t_min=7000, t_max=9999)
+# test.calculate_residuals_FD_kwave_random(N_sample=50000, x_min=20, x_max=1519, t_min=8000, t_max=9999)
+test.calculate_single_residual_FD_kwave_random(N_sample=50000, x_min=20, x_max=1519, t_min=7000, t_max=9999)
