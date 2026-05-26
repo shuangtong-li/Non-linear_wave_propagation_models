@@ -4,7 +4,7 @@ import h5py
 
 from params import LinearHomo1D, LinearHomo1D_set2
 from plot_setting import PlotOptions
-from utils import plot_2d_all_models, plot_2d_u_rho, plot_2d_pinn, plot_2d_pinn_src, plot_3d
+from utils import plot_2d_all_models, plot_2d_u_rho_p, plot_2d_pinn, plot_2d_pinn_src, plot_3d
 
 class WavePropagation1D:
     def __init__(self, params: LinearHomo1D = LinearHomo1D()):
@@ -14,7 +14,7 @@ class WavePropagation1D:
         
         # load data
         with h5py.File(
-            f"data/1d_kWave_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}.mat", "r") as f:
+            f"data/1d_kWave_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}_local.mat", "r") as f:
             self.p_fd = np.array(f["sensor_data"]["p"]).T
             self.u_fd = np.array(f["sensor_data"]["ux"]).T
             self.rho_fd = np.array(f["sensor_data"]["rhox"]).T
@@ -313,7 +313,7 @@ class WavePropagation1D:
     def compute_kwave_amplitude(self):
         self.kwave_f_index, self.kwave_f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, self.params.x_px]))
 
-    def plot_pinn_result_at_fixed_x_against_kwave(self, pinn, step, check_x_point=None, save_path=None):
+    def plot_pinn_result_against_kwave_local(self, pinn, step, check_x_point=None, save_path=None):
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if check_x_point is None:
             check_x_point = self.params.detector_pos
@@ -337,41 +337,49 @@ class WavePropagation1D:
             u_pred_t = u_pred_t_hat * self.u_scale
             rho_pred_t = rho_pred_t_hat * self.rho_scale
 
-        p_fd_line = self.p_fd[check_x_point-1, :] 
-        u_fd_line = self.u_fd[check_x_point-1, :] 
-        rho_fd_line = self.rho_fd[check_x_point-1, :] 
-        
-        # c0_2rho_pinn = rho_pred_t_hat * (self.params.c0**2) * self.rho_scale
-        # c0_2rho_kwave = self.rho_fd[check_x_point-1, :] * (self.params.c0**2)
+        p_kwave = self.p_fd[check_x_point-1, :] 
+        u_kwave = self.u_fd[check_x_point-1, :] 
+        rho_kwave = self.rho_fd[check_x_point-1, :] 
+       
+        plot_2d_u_rho_p(t_fd=self.t_fd, u_pred_t=u_pred_t, u_kwave=u_kwave, rho_pred_t=rho_pred_t, rho_kwave=rho_kwave, p_pred_t=p_pred_t, p_kwave=p_kwave, i=step, check_x_point=check_x_point, save_path=save_path)
+    
+    # def plot_pinn_result_at_fixed_x_against_kwave(self, pinn, step, check_x_point=None, save_path=None):
+    #     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    #     if check_x_point is None:
+    #         check_x_point = self.params.detector_pos
+    #         check_x = self.params.x_detector
+    #     else:
+    #         check_x = (check_x_point-1) * self.params.dx
 
-        p_mendousse = self.p_mendousse[::2]
-        p_mendousse = p_mendousse[:10000]
+    #     t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
+    #     x_plot = torch.full_like(t_plot, check_x, device=device)
 
-        plot_2d_all_models(p_mendousse, self.t_fd, p_pred_t, p_fd_line, i=step, check_x_point=check_x_point,  save_path=save_path)
-        plot_2d_u_rho(self.t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i=step, check_x_point=check_x_point, save_path=save_path)
+    #     x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
+    #     xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
 
-        # if plot_options.full_plot:
-        #     pinn.eval()
-        #     with torch.no_grad():
-        #         Xg, Tg = np.meshgrid(self.x_fd, self.t_fd, indexing="ij")
-        #         xt_full = torch.tensor(np.stack([Xg.ravel() / self.x_scale, Tg.ravel() / self.t_scale], axis=1), dtype=torch.float32, device=device)                
-                
-        #         pred = pinn(xt_full).cpu().numpy()
-
-        #         u_pred = pred[:, 0].reshape(self.params.Nx, self.params.Nt) * self.u_scale
-        #         rho_pred = pred[:, 1].reshape(self.params.Nx, self.params.Nt) * self.rho_scale
-        #         p_pred = pred[:, 2].reshape(self.params.Nx, self.params.Nt)
-
-        #         plot_3d(Xg, Tg, self.p_fd, p_pred, step, label='p', save=save)
-        #         plot_3d(Xg, Tg, self.u_fd, u_pred, step, label='u', save=save)
-        #         plot_3d(Xg, Tg, self.rho_fd, rho_pred, step, label='rho', save=save)
-
-        #     pinn.train()
-        
-        # if plot_options.amplitude:
-        #     f_index, f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, int(self.params.Nt/2)]))
-        #     plot_amplitude(f_index, f_value, self.mendousse_f_index, self.mendousse_f_value, self.kwave_f_index, self.kwave_f_value, step, save=save)
+    #     with torch.no_grad():
+    #         pred_plot_hat = pinn(xt_plot_hat)
+    #         u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
+    #         rho_pred_t_hat = pred_plot_hat[:, 1].cpu().numpy()
+    #         p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
             
+    #         p_pred_t = p_pred_t_hat * self.p_scale
+    #         u_pred_t = u_pred_t_hat * self.u_scale
+    #         rho_pred_t = rho_pred_t_hat * self.rho_scale
+
+    #     p_fd_line = self.p_fd[check_x_point-1, :] 
+    #     u_fd_line = self.u_fd[check_x_point-1, :] 
+    #     rho_fd_line = self.rho_fd[check_x_point-1, :] 
+        
+    #     # c0_2rho_pinn = rho_pred_t_hat * (self.params.c0**2) * self.rho_scale
+    #     # c0_2rho_kwave = self.rho_fd[check_x_point-1, :] * (self.params.c0**2)
+
+    #     p_mendousse = self.p_mendousse[::2]
+    #     p_mendousse = p_mendousse[:10000]
+       
+    #     plot_2d_all_models(p_mendousse, self.t_fd, p_pred_t, p_fd_line, i=step, check_x_point=check_x_point,  save_path=save_path)
+    #     plot_2d_u_rho(self.t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i=step, check_x_point=check_x_point, save_path=save_path)
+
     def plot_pinn_result_at_fixed_t(self, pinn, step, check_x_point=1510, save=False, save_path=None): 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -438,5 +446,3 @@ class WavePropagation1D:
             save_path_r3 = save_path.replace(".png", "_r3.png")
             exact_r3 = np.zeros_like(r3)
             plot_2d_pinn(exact_r3, t_ref, r3, i=step, check_x_point=check_x_point, save=save, save_path=save_path_r3, label='r3')
-
-    

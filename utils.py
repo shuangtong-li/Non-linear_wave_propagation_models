@@ -124,6 +124,47 @@ def plot_2d_u_rho(t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i, check_x
 
     plt.close(fig)
 
+def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_kwave, i, check_x_point, save_path=None):  
+    # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
+    # p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
+    
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharex=True)
+
+    # plotting K-Wave, PINN and mendousse solutions
+    axes[0].plot(t_fd, u_kwave, label="K-Wave solution", color="red", linewidth=0.8)
+    axes[0].plot(t_fd, u_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
+    axes[0].set_xlabel("t [s]")
+    axes[0].set_ylabel(r"c $u$ [$\mathrm{m\,s^{-1}}$]")
+    axes[0].legend()
+    axes[0].set_title("Velocity $u$")
+
+    # plotting difference of KWave solution, PINN solution between the mendousse solution
+    axes[1].plot(t_fd, rho_kwave, label="K-Wave solution", color="red", linewidth=0.8)
+    axes[1].plot(t_fd, rho_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
+    axes[1].set_xlabel("t [s]")
+    axes[1].set_ylabel(r"Density $\rho$ [$\mathrm{kg\,m^{-3}}$]")
+    axes[1].legend()
+    axes[1].set_title(r"Density $\rho$")
+
+    axes[2].plot(t_fd, p_kwave, label="K-Wave solution", color="red", linewidth=0.8)
+    axes[2].plot(t_fd, p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
+    axes[2].set_xlabel("t [s]")
+    axes[2].set_ylabel(r"Pressure $p$ [$\mathrm{mPa}$]")
+    axes[2].legend()
+    axes[2].set_title(r"Pressure $p$")
+
+    plt.suptitle(f"K-Wave vs PINN at x coordinate {check_x_point}, Step {i},")
+
+    plt.tight_layout()
+    
+    if save_path is not None:
+        save_path = save_path.replace(".png", "_u_rho_p.png")
+        plt.savefig(save_path, dpi=300)
+    else: 
+        plt.show()
+
+    plt.close(fig)
+
 def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
     plt.figure(figsize=(9,4))
 
@@ -197,6 +238,7 @@ def plot_2d_pinn(p_mendousse, t_fd, p_pred_t, i, check_x_point, save=False, save
 
     axes[0].legend()
     axes[0].set_title(f"K-Wave vs PINN at Step {i}, point {check_x_point}")
+    axes[0].axvline(x=25e-6, linestyle='--', color='red', linewidth=1)
 
     # plotting difference of KWave solution, PINN solution between the exact solution
     axes[1].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
@@ -213,7 +255,7 @@ def plot_2d_pinn(p_mendousse, t_fd, p_pred_t, i, check_x_point, save=False, save
 
     axes[1].legend()
     axes[1].set_title(f"Difference from mendousse at Step {i}, point {check_x_point}")
-
+    axes[1].axvline(x=25e-6, linestyle='--', color='red', linewidth=1)
     plt.tight_layout()
     
     if save_path is not None:

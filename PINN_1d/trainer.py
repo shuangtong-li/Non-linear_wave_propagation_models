@@ -45,6 +45,8 @@ class PINNTrainer():
             pinn = FourierPINN(in_dim=2, n_freq=64, hidden=128, layers=4).to(self.device)
         elif model == 'SIREN': 
             pinn = SIRENPINN(in_dim=2, hidden=128, layers=4).to(self.device)
+        elif model == 'FCN': 
+            pinn = StandardPINN(in_dim=2, hidden=128, layers=4).to(self.device)
         
         pinn.load_state_dict(checkpoint['model_state_dict'])
         optimiser = torch.optim.Adam(pinn.parameters(), lr=1e-3)
@@ -852,16 +854,8 @@ class PINNTrainer():
         mse_r1 = r1**2
         mse_r2 = r2**2
         mse_r3 = r3**2
-        print(f"FD-kWave at x_pos {x_point} | MSE of residuals: "
-              f"r1 {(mse_r1.mean().item()):.4e}, "
-              f"r2 {(mse_r2.mean().item()):.4e}, "
-              f"r3 {(mse_r3.mean().item()):.4e}")
-        print(
-            f"FD-kWave at x_pos {x_point} | MSE of residuals for the last 3000 time steps: "
-            f"r1 {(mse_r1[-3000:].mean().item()):.4e}, "
-            f"r2 {(mse_r2[-3000:].mean().item()):.4e}, "
-            f"r3 {(mse_r3[-3000:].mean().item()):.4e}"
-        )
+
+        print(f"FD-kWave at x_pos {x_point} | MSE of residuals: r1 {(mse_r1.mean().item()):.4e}, r2 {(mse_r2.mean().item()):.4e}, r3 {(mse_r3.mean().item()):.4e}")
 
         return r1, r2, r3, mse_r1, mse_r2, mse_r3
     
@@ -1273,5 +1267,7 @@ class PINNTrainer():
         pinn, _, _ = self.load_pinn(start_point=None, load_path=load_path, model=model)
         loss, mse_u, mse_rho, mse_p= self.compute_boundary_loss_at_x(pinn, x_point)
         print(f"Boundary loss at x_point {x_point}: total {loss:.4e}, mse_u {mse_u:.4e}, mse_rho {mse_rho:.4e}, mse_p {mse_p:.4e}")
+
+
 
 
