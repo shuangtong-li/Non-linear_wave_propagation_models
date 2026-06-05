@@ -4,7 +4,7 @@ import h5py
 
 from params import LinearHomo1D, LinearHomo1D_set2
 from plot_setting import PlotOptions
-from utils import plot_2d_all_models, plot_2d_u_rho_p, plot_2d_pinn, plot_2d_pinn_src, plot_3d
+from utils import plot_2d_pinn, plot_2d_at_fixed_x, plot_2d_at_fixed_t
 
 class WavePropagation1D:
     def __init__(self, params: LinearHomo1D = LinearHomo1D()):
@@ -33,7 +33,7 @@ class WavePropagation1D:
         print(f'source position: {self.params.x0}')
         print(f'detector position: {self.params.x_detector}')
 
-        self.p_mendousse = self.load_mendousse_data()
+        # self.p_mendousse = self.load_mendousse_data()
         # self.compute_mendousse_amplitude()
         # self.compute_kwave_amplitude()
 
@@ -313,7 +313,7 @@ class WavePropagation1D:
     def compute_kwave_amplitude(self):
         self.kwave_f_index, self.kwave_f_value = self.compute_amplitude(torch.tensor(self.p_fd[:, self.params.x_px]))
 
-    def plot_pinn_result_against_kwave_local(self, pinn, step, check_x_point=None, save_path=None):
+    def plot_pinn_result_against_kwave_local_at_fixed_x(self, pinn, step, check_x_point=None, save_path=None):
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if check_x_point is None:
             check_x_point = self.params.detector_pos
@@ -341,7 +341,37 @@ class WavePropagation1D:
         u_kwave = self.u_fd[check_x_point-1, :] 
         rho_kwave = self.rho_fd[check_x_point-1, :] 
        
-        plot_2d_u_rho_p(t_fd=self.t_fd, u_pred_t=u_pred_t, u_kwave=u_kwave, rho_pred_t=rho_pred_t, rho_kwave=rho_kwave, p_pred_t=p_pred_t, p_kwave=p_kwave, i=step, check_x_point=check_x_point, save_path=save_path)
+        plot_2d_at_fixed_x(t_fd=self.t_fd, u_pred_t=u_pred_t, u_kwave=u_kwave, rho_pred_t=rho_pred_t, rho_kwave=rho_kwave, p_pred_t=p_pred_t, p_kwave=p_kwave, i=step, check_x_point=check_x_point, save_path=save_path)
+    
+    def plot_pinn_result_against_kwave_local_at_fixed_t(self, pinn, step, check_t_point=None, save_path=None):
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if check_t_point is None:
+            check_t_point = self.params.Nt-1
+            check_t = self.t_fd[check_t_point]
+        else:
+            check_t = (check_t_point-1) * self.params.dx
+
+        x_plot = torch.tensor(self.x_fd, dtype=torch.float32, device=device).unsqueeze(1)
+        t_plot = torch.full_like(x_plot, check_t, device=device)
+
+        x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
+        xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+
+        with torch.no_grad():
+            pred_plot_hat = pinn(xt_plot_hat)
+            u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
+            rho_pred_t_hat = pred_plot_hat[:, 1].cpu().numpy()
+            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+            
+            p_pred_t = p_pred_t_hat * self.p_scale
+            u_pred_t = u_pred_t_hat * self.u_scale
+            rho_pred_t = rho_pred_t_hat * self.rho_scale
+
+        p_kwave = self.p_fd[:, check_t_point-1] 
+        u_kwave = self.u_fd[:, check_t_point-1] 
+        rho_kwave = self.rho_fd[:, check_t_point-1] 
+       
+        plot_2d_at_fixed_t(x_fd=self.x_fd, u_pred_t=u_pred_t, u_kwave=u_kwave, rho_pred_t=rho_pred_t, rho_kwave=rho_kwave, p_pred_t=p_pred_t, p_kwave=p_kwave, i=step, check_t_point=check_t_point, save_path=save_path)
     
     # def plot_pinn_result_at_fixed_x_against_kwave(self, pinn, step, check_x_point=None, save_path=None):
     #     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

@@ -3,7 +3,7 @@ clearvars;
 %% parameters
 params = jsondecode(fileread('params.json'));
 
-model_type = 'LinearHomo1D_2'; 
+model_type = 'LinearHomo1D'; 
 %model_type = 'NonlinearHomo1D'; 
 model_params = params.(model_type); 
 
