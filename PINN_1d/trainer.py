@@ -17,6 +17,16 @@ class PINNTrainer():
             print("GPU:", torch.cuda.get_device_name(0))
         self.solver = WavePropagation1D(params)
 
+    def get_pinn(self, model='FFE', scale=10.0):
+        if model == 'FFE': 
+            return self.get_pinn_FFE(scale=scale)
+        elif model == 'SIREN': 
+            return self.get_pinn_SIREN()
+        elif model == 'FCN': 
+            return self.get_pinn_FCN()
+        else: 
+            raise ValueError(f"Model {model} not supported. Choose from 'FFE', 'SIREN', or 'FCN'.")
+
     def get_pinn_FFE(self, scale=10.0): 
         '''initialise PINN with Fourier feature encoding.'''
         pinn = FourierPINN(in_dim=2, n_freq=64, hidden=128, layers=4, scale=scale).to(self.device)
@@ -150,8 +160,8 @@ class PINNTrainer():
             'mse_r3_src_history': mse_r3_src_history,        
         }, save_path)
 
-    def compute_boundary_loss(self, pinn, N_sample_s): 
-        X, Y = self.solver.sample_batch(N_sample_s, self.device)
+    def compute_boundary_loss(self, pinn, N_sample_s, time_sampling_ratio): 
+        X, Y = self.solver.sample_batch(N_sample_s, self.device, time_sampling_ratio)
         pred = pinn(X)
 
         loss_u = nn.MSELoss()(pred[:, 0], Y[:, 0])
@@ -1267,7 +1277,4 @@ class PINNTrainer():
         pinn, _, _ = self.load_pinn(start_point=None, load_path=load_path, model=model)
         loss, mse_u, mse_rho, mse_p= self.compute_boundary_loss_at_x(pinn, x_point)
         print(f"Boundary loss at x_point {x_point}: total {loss:.4e}, mse_u {mse_u:.4e}, mse_rho {mse_rho:.4e}, mse_p {mse_p:.4e}")
-
-
-
 

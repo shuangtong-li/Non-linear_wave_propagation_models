@@ -1,7 +1,8 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import h5py
-
+import json
+from pathlib import Path
 
 # def plot_2d_all_models(p_mendousse, t_fd, p_pred_t, p_fd_line, c0_2rho_pinn, c0_2rho_kwave, i, x_trial, save=False, save_path=None):  
 #     # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
@@ -41,6 +42,22 @@ import h5py
     
 #     plt.close(fig)
 
+def plot_2d_pinn_local(t_fd, p_pred_t, i, check_x_point, save_path=None):
+    plt.figure(figsize=(9,4))
+
+    plt.plot(t_fd, p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
+    plt.xlabel("t [s]")
+    plt.ylabel("Pressure [mPa]")
+    plt.legend()
+    plt.title(f"PINN prediction at Step {i}, point {check_x_point}")
+
+    plt.tight_layout()
+
+    if save_path is not None:
+        plt.savefig(save_path, dpi=300)
+    else:
+        plt.show()
+
 def plot_2d_all_models(p_mendousse, t_fd, p_pred_t, p_fd_line, i, check_x_point, save_path=None):      
     fig, axes = plt.subplots(1, 2, figsize=(9, 4), sharex=True, sharey=True)
 
@@ -70,7 +87,6 @@ def plot_2d_all_models(p_mendousse, t_fd, p_pred_t, p_fd_line, i, check_x_point,
 
 def compare_pressure_pinn_k_wave(p_mendousse, t_fd, p_pred_t, p_fd_line, c0_2rho_pinn, c0_2rho_kwave, i, save_path=None):  
     plt.figure(figsize=(9,4))
-    
 
     # plotting K-Wave, PINN and mendousse solutions
     plt.plot(t_fd, p_fd_line, label="K-Wave pressure", color="red", linewidth=0.8)
@@ -124,48 +140,7 @@ def plot_2d_u_rho(t_fd, u_pred_t, u_fd_line, rho_pred_t, rho_fd_line, i, check_x
 
     plt.close(fig)
 
-def plot_2d_at_fixed_t(x_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_kwave, i, check_t_point, save_path=None):  
-    # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
-    # p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
-    
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharex=True)
-
-    # plotting K-Wave, PINN and mendousse solutions
-    axes[0].plot(x_fd, u_kwave, label="K-Wave solution", color="red", linewidth=0.8)
-    axes[0].plot(x_fd, u_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
-    axes[0].set_xlabel("t [s]")
-    axes[0].set_ylabel(r"c $u$ [$\mathrm{m\,s^{-1}}$]")
-    axes[0].legend()
-    axes[0].set_title("Velocity $u$")
-
-    # plotting difference of KWave solution, PINN solution between the mendousse solution
-    axes[1].plot(x_fd, rho_kwave, label="K-Wave solution", color="red", linewidth=0.8)
-    axes[1].plot(x_fd, rho_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
-    axes[1].set_xlabel("t [s]")
-    axes[1].set_ylabel(r"Density $\rho$ [$\mathrm{kg\,m^{-3}}$]")
-    axes[1].legend()
-    axes[1].set_title(r"Density $\rho$")
-
-    axes[2].plot(x_fd, p_kwave, label="K-Wave solution", color="red", linewidth=0.8)
-    axes[2].plot(x_fd, p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
-    axes[2].set_xlabel("t [s]")
-    axes[2].set_ylabel(r"Pressure $p$ [$\mathrm{mPa}$]")
-    axes[2].legend()
-    axes[2].set_title(r"Pressure $p$")
-
-    plt.suptitle(f"K-Wave vs PINN at t coordinate {check_t_point}, Step {i},")
-
-    plt.tight_layout()
-    
-    if save_path is not None:
-        save_path = save_path.replace(".png", "_u_rho_p.png")
-        plt.savefig(save_path, dpi=300)
-    else: 
-        plt.show()
-
-    plt.close(fig)
-
-def plot_2d_at_fixed_x(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_kwave, i, check_x_point, save_path=None):  
+def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_kwave, i, time_sampling_ratio, t_sampling_min, t_sampling_max, check_x_point, save_path=None):  
     # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
     # p_pred_t = p_pred_t.detach().cpu().numpy().flatten() if torch.is_tensor(p_pred_t) else np.array(p_pred_t).flatten()
     
@@ -175,36 +150,102 @@ def plot_2d_at_fixed_x(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t,
     axes[0].plot(t_fd, u_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[0].plot(t_fd, u_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
     axes[0].set_xlabel("t [s]")
-    axes[0].set_ylabel(r"c $u$ [$\mathrm{m\,s^{-1}}$]")
+    axes[0].set_ylabel(r"Velocity $u$ [$\mathrm{m\,s^{-1}}$]")
     axes[0].legend()
-    axes[0].set_title("Velocity $u$")
 
     # plotting difference of KWave solution, PINN solution between the mendousse solution
+    axes[1].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
     axes[1].plot(t_fd, rho_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[1].plot(t_fd, rho_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
     axes[1].set_xlabel("t [s]")
     axes[1].set_ylabel(r"Density $\rho$ [$\mathrm{kg\,m^{-3}}$]")
     axes[1].legend()
-    axes[1].set_title(r"Density $\rho$")
+    # axes[1].set_title(f"Difference from exact solution")
 
+    axes[2].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
     axes[2].plot(t_fd, p_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[2].plot(t_fd, p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
     axes[2].set_xlabel("t [s]")
     axes[2].set_ylabel(r"Pressure $p$ [$\mathrm{mPa}$]")
     axes[2].legend()
-    axes[2].set_title(r"Pressure $p$")
+    # axes[2].set_title(f"Difference from exact solution")
+
+    t_mid = t_fd[int(len(t_fd) * time_sampling_ratio)]
+    t_end_training = t_fd[6500]
+
+    if t_sampling_max is not None and t_sampling_min is not None:
+        for ax in axes:
+            ax.axvline(
+                x=t_mid, 
+                color='black', 
+                linestyle=':', 
+                linewidth=1.2, 
+            )
+            ax.axvspan(
+                t_sampling_min,
+                t_sampling_max,
+                color='orange',
+                alpha=0.2,  
+            )
+    else: 
+        for ax in axes:
+            ax.axvline(
+                x=t_mid, 
+                color='black', 
+                linestyle=':',  
+                linewidth=1.2, 
+            )
+
 
     plt.suptitle(f"K-Wave vs PINN at x coordinate {check_x_point}, Step {i},")
-
     plt.tight_layout()
     
     if save_path is not None:
-        save_path = save_path.replace(".png", "_u_rho_p.png")
         plt.savefig(save_path, dpi=300)
+        print(f"Saved figure at {save_path} successfully.")
     else: 
         plt.show()
 
-    plt.close(fig)
+    # plt.close(fig)
+
+def plot_2d_u_rho_p_fixed_t(x_fd, u_pred_x, u_kwave, rho_pred_x, rho_kwave, p_pred_x, p_kwave, i, check_t_point, save_path=None):  
+    '''full spatial domain with fixed t coordinate''' 
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharex=True)
+
+    # plotting K-Wave, PINN and mendousse solutions
+    axes[0].plot(x_fd, u_kwave, label="K-Wave solution", color="red", linewidth=0.8)
+    axes[0].plot(x_fd, u_pred_x, label="PINN prediction", color="blue", linewidth=0.8)
+    axes[0].set_xlabel("x [m]")
+    axes[0].set_ylabel(r"Velocity $u$ [$\mathrm{m\,s^{-1}}$]")
+    axes[0].legend()
+
+    # plotting difference of KWave solution, PINN solution between the mendousse solution
+    axes[1].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
+    axes[1].plot(x_fd, rho_kwave, label="K-Wave solution", color="red", linewidth=0.8)
+    axes[1].plot(x_fd, rho_pred_x, label="PINN prediction", color="blue", linewidth=0.8)
+    axes[1].set_xlabel("x [m]")
+    axes[1].set_ylabel(r"Density $\rho$ [$\mathrm{kg\,m^{-3}}$]")
+    axes[1].legend()
+    # axes[1].set_title(f"Difference from exact solution")
+
+    axes[2].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
+    axes[2].plot(x_fd, p_kwave, label="K-Wave solution", color="red", linewidth=0.8)
+    axes[2].plot(x_fd, p_pred_x, label="PINN prediction", color="blue", linewidth=0.8)
+    axes[2].set_xlabel("x [m]")
+    axes[2].set_ylabel(r"Pressure $p$ [$\mathrm{mPa}$]")
+    axes[2].legend()
+    # axes[2].set_title(f"Difference from exact solution")
+
+    plt.suptitle(f"K-Wave vs PINN at t coordinate {check_t_point}, Step {i},")
+    plt.tight_layout()
+    
+    if save_path is not None:
+        plt.savefig(save_path, dpi=300)
+        print(f"Saved figure at {save_path} successfully.")
+    else: 
+        plt.show()
+
+    # plt.close(fig)
 
 def plot_2d_fixed_t(x_fd, p_pred_x, p_fd_line, i, t_trial, save=False):
     plt.figure(figsize=(9,4))
@@ -332,8 +373,6 @@ def plot_2d_pinn_src(p_mendousse, t_fd, p_pred_t, S_M, i, check_x_point, save=Fa
     if save_path is not None:
         save_path = save_path.replace(".png", "_p.png")
         plt.savefig(save_path, dpi=300)
-    elif save: 
-        plt.savefig(f"figures/1d_linear_homo/pinn_prediction/2d_fixed_p_x_point_{check_x_point}_step_{i}.png", dpi=300)
     else: 
         plt.show()
     
@@ -402,3 +441,52 @@ def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave
         plt.savefig(f"figures/1d_linear_homo/amplitude_step_{step}.png", dpi=300)
     else:
         plt.show()
+
+def get_path(params): 
+    with open("config.json", "r") as f:
+        config = json.load(f)
+
+    pde_type = config["pde_type"]
+    model_type = config["model_type"]
+    wave_type = config["wave_type"]
+    pde_formulation = config["pde_formulation"]
+    time_sampling_ratio = config["time_sampling_ratio"]
+
+    figure_folder_path = Path(f'figures/{pde_type}/{model_type}/{wave_type}/{pde_formulation}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}')
+    check_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/{pde_formulation}/Nt_{params.Nt}_Nx_{params.Nx}")
+    mse_folder_path = Path(f"data_mse/{model_type}/local/Nt_{params.Nt}_Nx_{params.Nx}")
+    
+    figure_folder_path.mkdir(parents=True, exist_ok=True)
+    check_folder_path.mkdir(parents=True, exist_ok=True)
+    mse_folder_path.mkdir(parents=True, exist_ok=True)
+
+    folder_path = {} 
+
+    folder_path["figure"] = figure_folder_path
+    folder_path["check"] = check_folder_path
+    folder_path["mse"] = mse_folder_path
+
+    return config, folder_path
+
+def get_path_test(params, test_name): 
+    with open("config.json", "r") as f:
+        config = json.load(f)
+
+    pde_type = config["pde_type"]
+    model_type = config["model_type"]
+    wave_type = config["wave_type"]
+    pde_formulation = config["pde_formulation"]
+    time_sampling_ratio = config["time_sampling_ratio"]
+
+    figure_folder_path = Path(f'figures/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/{pde_formulation}/tsr_{time_sampling_ratio}/{test_name}')   
+    load_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}")
+    save_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/{pde_formulation}/tsr_{time_sampling_ratio}/{test_name}")
+    figure_folder_path.mkdir(parents=True, exist_ok=True)
+    load_folder_path.mkdir(parents=True, exist_ok=True)
+    save_folder_path.mkdir(parents=True, exist_ok=True)
+
+    folder_path = {} 
+    folder_path["figure"] = figure_folder_path
+    folder_path["loadpoint"] = load_folder_path
+    folder_path["savepoint"] = save_folder_path
+    return config, folder_path

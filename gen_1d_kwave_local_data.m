@@ -55,7 +55,7 @@ input_args = {'PlotFreq', 20, 'PlotScale', [-1, 1] * p0 * 1.05, ...
 %% time
 points_per_period = round(points_per_wavelength / CFL);
 dt = 1 / (points_per_period * source_freq);
-t_end = 250e-6;
+t_end = 25e-6;
 Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
 
