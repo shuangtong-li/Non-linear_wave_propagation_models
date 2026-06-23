@@ -59,8 +59,10 @@ t_end = 25e-6;
 Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
 
-tc = 3 / source_freq;          % Center time of the pulse 
-stdev = 1 / source_freq;       % Standard deviation / width of the pulse
+tc = 3 / source_freq;          % when the pulse occurs
+
+num_cycles = 3;
+stdev = num_cycles/(6*source_freq); % width of pulse
 
 env = exp(-((kgrid.t_array - tc) / (sqrt(2) * stdev)).^2);
 
@@ -85,7 +87,7 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-basename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_local', round(BonA), Nt, Nx);
+basename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_local_%d', round(BonA), Nt, Nx, num_cycles);
 fullpath = fullfile(data_dir, [basename, '.mat']);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');

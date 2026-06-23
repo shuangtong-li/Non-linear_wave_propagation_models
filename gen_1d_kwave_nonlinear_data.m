@@ -54,8 +54,15 @@ t_end = 25e-6;
 Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
 
+tc = 3 / source_freq;          % Center time of the pulse 
+stdev = 1 / source_freq;       % Standard deviation / width of the pulse
+
+env = exp(-((kgrid.t_array - tc) / (sqrt(2) * stdev)).^2);
+
+source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array) .* env;
+
 %sensor.record_start_index = kgrid.Nt - 3 * points_per_period + 1;
-source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
+%source.p = p0 * sin(2 * pi * source_freq * kgrid.t_array);
 
 %% run the simulation
 sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
@@ -69,16 +76,18 @@ sensor_data = kspaceFirstOrder1D(kgrid, medium, source, sensor, input_args{:});
 %sensor_data.rho = sensor_data.p ./ (c0.^2);
 
 %% save manually
-project_root = 'C:\Users\lishu\Documents\GitHub\Non-linear_wave_propagation_models';
+project_root = 'E:\GitHub\Non-linear_wave_propagation_models';
 data_dir = fullfile(project_root, 'data');
 
 if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d.mat', round(BonA), Nt, Nx);
+filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_local.mat', round(BonA), Nt, Nx);
 fullpath = fullfile(data_dir, filename);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');
 disp(['Saved k-Wave results to ', fullpath]);
+
+
 

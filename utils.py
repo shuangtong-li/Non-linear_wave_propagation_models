@@ -154,7 +154,6 @@ def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_
     axes[0].legend()
 
     # plotting difference of KWave solution, PINN solution between the mendousse solution
-    axes[1].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
     axes[1].plot(t_fd, rho_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[1].plot(t_fd, rho_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
     axes[1].set_xlabel("t [s]")
@@ -162,7 +161,6 @@ def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_
     axes[1].legend()
     # axes[1].set_title(f"Difference from exact solution")
 
-    axes[2].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
     axes[2].plot(t_fd, p_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[2].plot(t_fd, p_pred_t, label="PINN prediction", color="blue", linewidth=0.8)
     axes[2].set_xlabel("t [s]")
@@ -220,7 +218,6 @@ def plot_2d_u_rho_p_fixed_t(x_fd, u_pred_x, u_kwave, rho_pred_x, rho_kwave, p_pr
     axes[0].legend()
 
     # plotting difference of KWave solution, PINN solution between the mendousse solution
-    axes[1].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
     axes[1].plot(x_fd, rho_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[1].plot(x_fd, rho_pred_x, label="PINN prediction", color="blue", linewidth=0.8)
     axes[1].set_xlabel("x [m]")
@@ -228,7 +225,6 @@ def plot_2d_u_rho_p_fixed_t(x_fd, u_pred_x, u_kwave, rho_pred_x, rho_kwave, p_pr
     axes[1].legend()
     # axes[1].set_title(f"Difference from exact solution")
 
-    axes[2].axhline(0.0, color='black', linestyle='--', linewidth=0.8)
     axes[2].plot(x_fd, p_kwave, label="K-Wave solution", color="red", linewidth=0.8)
     axes[2].plot(x_fd, p_pred_x, label="PINN prediction", color="blue", linewidth=0.8)
     axes[2].set_xlabel("x [m]")
@@ -236,7 +232,7 @@ def plot_2d_u_rho_p_fixed_t(x_fd, u_pred_x, u_kwave, rho_pred_x, rho_kwave, p_pr
     axes[2].legend()
     # axes[2].set_title(f"Difference from exact solution")
 
-    plt.suptitle(f"K-Wave vs PINN at t coordinate {check_t_point}, Step {i},")
+    plt.suptitle(f"K-Wave vs PINN at t coordinate {check_t_point}, Step {i}")
     plt.tight_layout()
     
     if save_path is not None:
@@ -442,6 +438,66 @@ def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave
     else:
         plt.show()
 
+def plot_training_curve(mse_s, mse_r1, mse_r2, mse_r3, pos_axvline=None, save_path=None): 
+    # mse_s = np.array(mse_s)
+    # mse_r1 = np.array(mse_r1)
+    # mse_r2 = np.array(mse_r2)
+    # mse_r3 = np.array(mse_r3)
+
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(mse_s, label="MSE_S", color='black', alpha=alpha)
+    ax.plot(mse_r1, label="MSE_r1", color='red', alpha=alpha)
+    ax.plot(mse_r2, label="MSE_r2", color='orange', alpha=alpha)
+    ax.plot(mse_r3, label="MSE_r3", color='blue', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("Loss")
+    ax.set_yscale("log")
+    ax.legend()
+    ax.set_title("Training Curve")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    
+    plt.close(fig)
+
+def plot_relative_error(rel_u, rel_rho, rel_p, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(rel_u, label="u", color='red', alpha=alpha)
+    ax.plot(rel_rho, label="rho", color='orange', alpha=alpha)
+    ax.plot(rel_p, label="p", color='blue', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("relative error")
+    ax.legend()
+    ax.set_title("Training Curve")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    
+    plt.close(fig)
+
 def get_path(params): 
     with open("config.json", "r") as f:
         config = json.load(f)
@@ -452,41 +508,19 @@ def get_path(params):
     pde_formulation = config["pde_formulation"]
     time_sampling_ratio = config["time_sampling_ratio"]
 
-    figure_folder_path = Path(f'figures/{pde_type}/{model_type}/{wave_type}/{pde_formulation}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}')
-    check_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/{pde_formulation}/Nt_{params.Nt}_Nx_{params.Nx}")
-    mse_folder_path = Path(f"data_mse/{model_type}/local/Nt_{params.Nt}_Nx_{params.Nx}")
-    
-    figure_folder_path.mkdir(parents=True, exist_ok=True)
-    check_folder_path.mkdir(parents=True, exist_ok=True)
-    mse_folder_path.mkdir(parents=True, exist_ok=True)
+    figure_folder_path = Path(f"figures/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")   
+    load_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}")
+    save_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
+    mse_folder_path = Path(f"data_mse/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
 
     folder_path = {} 
-
     folder_path["figure"] = figure_folder_path
-    folder_path["check"] = check_folder_path
+    folder_path["load"] = load_folder_path
+    folder_path["save"] = save_folder_path
     folder_path["mse"] = mse_folder_path
-
+    
     return config, folder_path
 
-def get_path_test(params, test_name): 
-    with open("config.json", "r") as f:
-        config = json.load(f)
+def create_path(path):
+    path.mkdir(parents=True, exist_ok=True)
 
-    pde_type = config["pde_type"]
-    model_type = config["model_type"]
-    wave_type = config["wave_type"]
-    pde_formulation = config["pde_formulation"]
-    time_sampling_ratio = config["time_sampling_ratio"]
-
-    figure_folder_path = Path(f'figures/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/{pde_formulation}/tsr_{time_sampling_ratio}/{test_name}')   
-    load_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}")
-    save_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/{pde_formulation}/tsr_{time_sampling_ratio}/{test_name}")
-    figure_folder_path.mkdir(parents=True, exist_ok=True)
-    load_folder_path.mkdir(parents=True, exist_ok=True)
-    save_folder_path.mkdir(parents=True, exist_ok=True)
-
-    folder_path = {} 
-    folder_path["figure"] = figure_folder_path
-    folder_path["loadpoint"] = load_folder_path
-    folder_path["savepoint"] = save_folder_path
-    return config, folder_path

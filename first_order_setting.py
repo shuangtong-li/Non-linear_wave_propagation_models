@@ -3,6 +3,7 @@ from dataclasses import dataclass
 @dataclass
 class test_1: 
     test_name: str = "test_1"
+    load_point = 100000
     steps = 50001
     lambda_r1= 1e-17
     lambda_r2= 1e-16
@@ -15,6 +16,7 @@ class test_1:
 
 class test_2: 
     test_name: str = "test_2"
+    load_point = 100000
     steps = 50001
     lambda_r1= 1e-16
     lambda_r2= 1e-15
@@ -27,6 +29,7 @@ class test_2:
 
 class test_3: 
     test_name: str = "test_3"
+    load_point = 100000
     steps = 100001
     lambda_r1= 1e-16
     lambda_r2= 1e-15
@@ -39,6 +42,7 @@ class test_3:
 
 class test_4: 
     test_name: str = "test_4"
+    load_point = 100000
     steps = 50001
     lambda_r1= 1e-16
     lambda_r2= 1e-15
@@ -51,6 +55,7 @@ class test_4:
 
 class test_5: 
     test_name: str = "test_5"
+    load_point = 100000
     steps = 100001
     lambda_r1= 1e-15
     lambda_r2= 1e-14
@@ -63,6 +68,46 @@ class test_5:
 
 class test_6: 
     test_name: str = "test_6"
+    load_point = 100000
+    steps = 50001
+    lambda_r1= 1e-15
+    lambda_r2= 1e-14
+    lambda_r3= 1e-11
+    t_min_start_point = 5000 
+    t_max_start_point = 5000 
+    t_min_end_point = 5000 
+    t_max_end_point = 6000
+    phase_pro = 1
+
+class test_7: 
+    test_name: str = "test_7"
+    load_point = 10000
+    steps = 50001
+    lambda_r1= 1e-15
+    lambda_r2= 1e-14
+    lambda_r3= 1e-11
+    t_min_start_point = 5000 
+    t_max_start_point = 5000 
+    t_min_end_point = 5000 
+    t_max_end_point = 6000
+    phase_pro = 1
+
+class test_8: 
+    test_name: str = "test_8"
+    load_point = 20000
+    steps = 50001
+    lambda_r1= 1e-15
+    lambda_r2= 1e-14
+    lambda_r3= 1e-11
+    t_min_start_point = 5000 
+    t_max_start_point = 5000 
+    t_min_end_point = 5000 
+    t_max_end_point = 6000
+    phase_pro = 1
+
+class test_9: 
+    test_name: str = "test_9"
+    load_point = 30000
     steps = 50001
     lambda_r1= 1e-15
     lambda_r2= 1e-14

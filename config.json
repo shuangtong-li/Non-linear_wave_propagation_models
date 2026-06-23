@@ -1,7 +1,7 @@
 {
     "pde_type": "1d_linear_homo",
     "model_type": "FFE",
-    "wave_type": "LW", 
-    "pde_formulation": "first_order",
+    "wave_type": "LW_6", 
+    "pde_formulation": "supervised_learning",
     "time_sampling_ratio": 0.5
 }

@@ -1,58 +1,51 @@
 import torch
-from PINN_1d import *
-from lambda_values import LambdaOptions
-import matplotlib.pyplot as plt
+from first_order_setting import *
 
-test = PINNTrainer()
-model = 'FFE'
+from PINN_1d import *
+from utils import get_path, create_path, plot_training_curve
 
 step = 100000
+
+# lambda_values = test_6()
+# test_name = lambda_values.test_name
+# lambda_r1 = lambda_values.lambda_r1
+# lambda_r2 = lambda_values.lambda_r2
+# lambda_r3 = lambda_values.lambda_r3
+
+test = PINNTrainer()
+config, folder_path = get_path(params=test.params)
+
+model_type = config["model_type"]
+figure_folder_path = folder_path["figure"]
+mse_folder_path = folder_path["mse"]
+time_sampling_ratio = config["time_sampling_ratio"]
+
+create_path(figure_folder_path/'mse')
 
 if torch.cuda.is_available():
     torch.cuda.synchronize()
 
-load_path=f"data_mse/{model}/{model}_loss_checkpoint_{step}.pt"
-loss_checkpoint = torch.load(load_path, map_location=torch.device('cpu'))
+mse_s_history, mse_r1_history, mse_r2_history, mse_r3_history = test.load_mse(mse_folder_path/f"step_{step}.pt")
 
-print(loss_checkpoint.keys())
+# lambda_values = LambdaOptions()
+# lambda_r1 = lambda_values.lambda_r1
+# lambda_r2 = lambda_values.lambda_r2
+# lambda_r3 = lambda_values.lambda_r3
+lambda_r1 = 1e-16
+lambda_r2 = 1e-16
+lambda_r3 = 1e-13
 
-mse_s_history = loss_checkpoint['mse_s_history']
-mse_pde_history = loss_checkpoint['mse_pde_history']
-mse_pde_src_history = loss_checkpoint['mse_pde_src_history']
-mse_s_history = loss_checkpoint['mse_s_history']
-mse_pde_history = loss_checkpoint['mse_pde_history']
-mse_pde_src_history = loss_checkpoint['mse_pde_src_history']
-r1_ph_history = loss_checkpoint['r1_ph_history']
-r2_ph_history = loss_checkpoint['r2_ph_history']
-r3_ph_history = loss_checkpoint['r3_ph_history']
-r1_src_history = loss_checkpoint['r1_src_history']
-r2_src_history = loss_checkpoint['r2_src_history']
-r3_src_history = loss_checkpoint['r3_src_history']
-
-lambda_values = LambdaOptions()
-lambda_r1 = lambda_values.lambda_r1
-lambda_r2 = lambda_values.lambda_r2
-lambda_r3 = lambda_values.lambda_r3
-lambda_r1_src = lambda_values.lambda_r1_src
-lambda_r2_src = lambda_values.lambda_r2_src
-lambda_r3_src = lambda_values.lambda_r3_src
-
-mse_r1_scaled = [x**2 * lambda_r1 for x in r1_ph_history]
-mse_r2_scaled = [x**2 * lambda_r2 for x in r2_ph_history]
-mse_r3_scaled = [x**2 * lambda_r3 for x in r3_ph_history]
-
-mse_r1_src_scaled = [x**2 * lambda_r1_src for x in r1_src_history]
-mse_r2_src_scaled = [x**2 * lambda_r2_src for x in r2_src_history]
-mse_r3_src_scaled = [x**2 * lambda_r3_src for x in r3_src_history]
-
-# mse_s_history, mse_pde_history, mse_pde_src_history, r1_ph_history, r2_ph_history, r3_ph_history, r1_src_history, r2_src_history, r3_src_history = test.load_full_residuals(load_path=f"data_mse/{model}/{model}_loss_checkpoint_{step}.pt")
-# mse_s_history_pde, mse_pde_history_pde, mse_pde_src_history_pde = test.load_mse(load_path=f"data_mse/{model}/{model}_loss_checkpoint_{end_step}_lambda_PDE_{lambda_PDE}_lambda_PDE_src_{lambda_PDE_src}.pt")
+mse_r1_scaled = [x * lambda_r1 for x in mse_r1_history]
+mse_r2_scaled = [x * lambda_r2 for x in mse_r2_history]
+mse_r3_scaled = [x * lambda_r3 for x in mse_r3_history]
 
 # mse_s_history.extend(mse_s_history_pde)
 # mse_pde_history.extend(mse_pde_history_pde)
 # mse_pde_src_history.extend(mse_pde_src_history_pde)
 
-save_path = f"figures/1d_linear_homo/{model}/mse_result_step_{step}.png"
-save_path = None
-test.plot_loss_epoch(mse_s_history, mse_r1_scaled, mse_r2_scaled, mse_r3_scaled, mse_r1_src_scaled, mse_r2_src_scaled, mse_r3_src_scaled, step, save_path=save_path)
+print(type(mse_s_history))
+print(type(mse_r1_history))
+
+save_path = figure_folder_path/f"mse/step_{step}_lambda_{lambda_r1}_{lambda_r2}_{lambda_r3}.png"
+plot_training_curve(mse_s_history, mse_r1_scaled, mse_r2_scaled, mse_r3_scaled, save_path=save_path)
 
