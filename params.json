@@ -10,21 +10,23 @@
     "wavelength_separation": 15,
     "pml_size": 80,
     "pml_alpha": 1.5,
-    "CFL": 0.25
+    "CFL": 0.25, 
+    "num_cycles": 6
   },
 
     "LinearHomo1D_2": {
-    "p0": 1e5,
+    "p0": 1000,
     "c0": 1500,
     "rho0": 1000,
     "alpha_0": 1e-6,
     "sigma": 1e-6,
-    "source_freq": 5e5,
-    "points_per_wavelength": 100,
+    "source_freq": 1e6,
+    "points_per_wavelength": 50,
     "wavelength_separation": 10,
     "pml_size": 80,
     "pml_alpha": 1.5,
-    "CFL": 0.25
+    "CFL": 0.25, 
+    "num_cycles": 6
   },
 
   "NonlinearHomo1D": {
@@ -38,6 +40,7 @@
     "wavelength_separation": 15,
     "pml_size": 80,
     "pml_alpha": 1.5,
-    "CFL": 0.25
+    "CFL": 0.25,
+    "num_cycles": 6
     }
 }
