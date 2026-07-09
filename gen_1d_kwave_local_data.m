@@ -3,8 +3,8 @@ clearvars;
 %% parameters
 params = jsondecode(fileread('params.json'));
 
-model_type = 'LinearHomo1D'; 
-%model_type = 'NonlinearHomo1D'; 
+model_type = 'LinearHomo1D_2'; 
+% model_type = 'NonlinearHomo1D'; 
 model_params = params.(model_type); 
 
 p0 = model_params.p0;
@@ -18,6 +18,8 @@ wavelength_separation = model_params.wavelength_separation;
 pml_size = model_params.pml_size;
 pml_alpha = model_params.pml_alpha;
 CFL = model_params.CFL;
+
+num_cycles = model_params.num_cycles;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
@@ -60,8 +62,6 @@ Nt = round(t_end / dt);
 kgrid.setTime(Nt, dt);
 
 tc = 3 / source_freq;          % when the pulse occurs
-
-num_cycles = 3;
 stdev = num_cycles/(6*source_freq); % width of pulse
 
 env = exp(-((kgrid.t_array - tc) / (sqrt(2) * stdev)).^2);
