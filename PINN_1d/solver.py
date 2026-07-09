@@ -2,19 +2,19 @@ import torch
 import numpy as np
 import h5py
 
-from params import LinearHomo1D, LinearHomo1D_set2
+from params import LinearHomo1D
 from plot_setting import PlotOptions
 from utils import plot_2d_all_models, plot_2d_u_rho_p, plot_2d_pinn, plot_3d, plot_2d_pinn_local, plot_2d_u_rho_p_fixed_t
 
 class WavePropagation1D:
-    def __init__(self, params: LinearHomo1D = LinearHomo1D(), num_cycles=6):
+    def __init__(self, params: LinearHomo1D = LinearHomo1D()):
         self.params = params
         self.x_fd = np.linspace(0, params.dx*(params.Nx - 1), params.Nx)
         self.t_fd = np.linspace(0, params.dt*(params.Nt - 1), params.Nt)
         
         # load data
         with h5py.File(
-            f"data/1d_kWave_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}_local_{num_cycles}.mat", "r") as f:
+            f"data/1d_kWave_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}_local_{self.params.num_cycles}.mat", "r") as f:
             self.p_fd = np.array(f["sensor_data"]["p"]).T
             self.u_fd = np.array(f["sensor_data"]["ux"]).T
             self.rho_fd = np.array(f["sensor_data"]["rhox"]).T
@@ -29,6 +29,9 @@ class WavePropagation1D:
         self.p_scale = np.std(self.p_fd)
         self.u_scale = np.std(self.u_fd)
         self.rho_scale = np.std(self.rho_fd)
+        # self.p_scale = self.params.p0
+        # self.u_scale = self.params.rho0
+        # self.rho_scale = self.params.rho0
 
         print(f'source position: {self.params.x0}')
         print(f'detector position: {self.params.x_detector}')
@@ -92,6 +95,17 @@ class WavePropagation1D:
 
         return r1, r2
 
+    def objective_nonlinear_homo_p(self, d2p_dt2, d2p_dx2, dpdt, dpdx, p, div_rho_0): 
+        d2p2_dt2 = 2 * dpdt**2 + 2 * p * d2p_dt2
+        beta = 1 + self.params.BonA/2
+        r = (
+            d2p_dx2 
+            - 1/(self.params.c0**2) * d2p_dt2 
+            # - 1/self.params.rho0 * div_rho_0 * dpdx 
+            + beta/(self.params.rho0 * self.params.c0**4) * d2p2_dt2
+        )
+        return r
+    
     def compute_Lrho(self, rho, drhodt, batch_size):
         # 1. Set up the 1D wavenumber grid
         Nx = self.params.Nx
@@ -134,6 +148,21 @@ class WavePropagation1D:
         # 7. Flatten back to an identical 1D collection vector matching PINN calculations
         return L_rho_grid.view(-1, 1)
 
+    def compute_div_rho_0(self, x_hat):
+        """
+        Compute d(rho_0)/dx at physical coordinates x.
+        """
+        rho_0 = self.rho_0(x_hat)
+
+        div_rho_0 = torch.autograd.grad(
+            rho_0,
+            x_hat,
+            grad_outputs=torch.ones_like(rho_0),
+            create_graph=True
+        )[0]
+
+        return div_rho_0
+
     def compute_residuals_nonlinear_heter_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
         du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
         drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
@@ -145,7 +174,7 @@ class WavePropagation1D:
         div_p = self.p_scale / self.x_scale * dp_dxhat
         div_u = self.u_scale / self.x_scale * du_dxhat
 
-        div_rho_0 = 0 # for homogeneous cases
+        div_rho_0 = self.compute_div_rho_0(x_hat)
 
         p = p_hat * self.p_scale
         rho = rho_hat * self.rho_scale
@@ -156,6 +185,50 @@ class WavePropagation1D:
         r1, r2, r3 = self.objective_func_nonlinear(dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho)
 
         return r1, r2, r3
+    
+    def compute_residuals_nonlinear_homo_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
+        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+
+        dudt = self.u_scale / self.t_scale * du_dthat
+        drhodt = self.rho_scale / self.t_scale * drho_dthat
+        div_p = self.p_scale / self.x_scale * dp_dxhat
+        div_u = self.u_scale / self.x_scale * du_dxhat
+
+        div_rho_0 = 0
+
+        p = p_hat * self.p_scale
+        rho = rho_hat * self.rho_scale
+        u = u_hat * self.u_scale
+        
+        # Lrho = self.compute_Lrho(rho, drhodt, batch_size)
+        Lrho = 0
+
+        r1, r2, r3 = self.objective_func_nonlinear(dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho)
+
+        return r1, r2, r3
+    
+    def compute_residuals_nonlinear_p_scaled(self, x_hat, t_hat, p_hat):
+        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+
+        dpdt = self.p_scale / self.t_scale * dp_dt_hat
+        dpdx = self.p_scale / self.x_scale * dp_dx_hat
+        d2p_dt2 = self.p_scale / (self.t_scale ** 2) * d2p_dt2_hat
+        d2p_dx2 = self.p_scale / (self.x_scale ** 2) * d2p_dx2_hat
+
+        div_rho_0 = 0
+
+        p = p_hat * self.p_scale
+
+        r = self.objective_nonlinear_homo_p(d2p_dt2, d2p_dx2, dpdt, dpdx, p, div_rho_0)
+
+        return r
 
     def compute_residuals_linear_heter_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
         du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
@@ -212,19 +285,6 @@ class WavePropagation1D:
         r1, r2 = self.objective_func_linear_homo_u_p(dudt, dpdt, div_p, div_u)
 
         return r1, r2
-    
-    def compute_simplified_first_order_residuals_scaled(self, x_hat, t_hat, p_hat):
-        '''calculate the residual of the first-order single wave equation: 
-            dp/dt - c0^2 * dp/dx - c0^2 * S_M = 0'''
-        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-
-        S_M_val = self.S_M(x_hat * self.x_scale, t_hat * self.t_scale)
-
-        c0_scaled = (self.params.c0**2) * (self.t_scale / self.x_scale)
-        r = dp_dt_hat - c0_scaled * (dp_dx_hat + S_M_val)
-
-        return r
 
     def compute_simplified_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
         '''calculate the residual of the second-order single wave equation: 
@@ -242,6 +302,28 @@ class WavePropagation1D:
         c_eff_sq = (self.params.c0**2) * (self.t_scale**2 / self.x_scale**2)
         r = d2p_dt2_hat - c_eff_sq * d2p_dx2_hat - (self.params.c0**2) * dS_M_dt
 
+        return r
+    
+    def compute_simplified_nonlinear_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
+        '''calculate the residual of the second-order single wave equation: 
+            d2p/dx2 - (1/c0^2) * d2p/dt2 -  (1/rho0) * div_rho0 * dpdx  + beta/(rho0*c0^4) * d2p2/dt2 = 0'''
+        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+
+        c_eff_sq = (self.params.c0**2) * (self.t_scale**2 / self.x_scale**2)
+        beta = 1 + self.params.BonA/2
+
+        d2p2_dt2_hat = 2.0 * (dp_dt_hat**2 + p_hat * d2p_dt2_hat)
+
+        r = (
+            d2p_dt2_hat
+            - c_eff_sq * d2p_dx2_hat
+            # + c_eff_sq * (drho0_dx / rho0) * self.x_scale * dp_dx_hat
+            - (beta / (self.params.rho0 * self.params.c0**2)) * d2p2_dt2_hat
+        )
         return r
     
     def compute_r1_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):

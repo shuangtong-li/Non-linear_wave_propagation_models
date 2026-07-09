@@ -3,11 +3,12 @@ import numpy as np
 import h5py
 
 from PINN_1d import *
-from params import LinearHomo1D
+from params import LinearHomo1D, NonlinearHomo1D
 
-params = LinearHomo1D()
+# params = LinearHomo1D()
+params = NonlinearHomo1D()
 with h5py.File(
-    f"data/1d_kWave_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}_local.mat", "r") as f:
+    f"data/1d_kWave_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}_local_3_alpha0_1.000000e-06.mat", "r") as f:
     p_fd = np.array(f["sensor_data"]["p"]).T
     u_fd = np.array(f["sensor_data"]["ux"]).T
     rho_fd = np.array(f["sensor_data"]["rhox"]).T
@@ -36,4 +37,6 @@ cbar = plt.colorbar(pad=0.02, aspect=15)
 cbar.set_label("Pressure (p)")
 
 plt.tight_layout()
-plt.show()
+
+plt.savefig("LW_3_alpha0_1e-6_heatmap.png")
+# plt.show()

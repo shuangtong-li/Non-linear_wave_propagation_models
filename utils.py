@@ -169,7 +169,6 @@ def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_
     # axes[2].set_title(f"Difference from exact solution")
 
     t_mid = t_fd[int(len(t_fd) * time_sampling_ratio)]
-    t_end_training = t_fd[6500]
 
     if t_sampling_max is not None and t_sampling_min is not None:
         for ax in axes:
@@ -471,18 +470,20 @@ def plot_training_curve(mse_s, mse_r1, mse_r2, mse_r3, pos_axvline=None, save_pa
     
     plt.close(fig)
 
-def plot_relative_error(rel_u, rel_rho, rel_p, pos_axvline=None, save_path=None): 
+def plot_relative_error(rel_u, rel_rho, rel_p, lr, batch_size, pos_axvline=None, save_path=None): 
     fig, ax = plt.subplots(figsize=(8, 6))
     alpha = 0.7
 
-    ax.plot(rel_u, label="u", color='red', alpha=alpha)
-    ax.plot(rel_rho, label="rho", color='orange', alpha=alpha)
-    ax.plot(rel_p, label="p", color='blue', alpha=alpha)
+    ax.plot(rel_u, label="u", color='blue', alpha=alpha)
+    ax.plot(rel_rho, label="rho", color='red', alpha=alpha)
+    ax.plot(rel_p, label="p", color='orange', alpha=alpha)
 
     ax.set_xlabel("Epoch")
     ax.set_ylabel("relative error")
+    # ax.set_xlim([-0.5, 100000])
+    ax.set_ylim([0, 0.8])
     ax.legend()
-    ax.set_title("Training Curve")
+    ax.set_title(f"Training Curve, lr={lr}, batch_size={batch_size}")
 
     if pos_axvline is not None:
         ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
@@ -509,15 +510,17 @@ def get_path(params):
     time_sampling_ratio = config["time_sampling_ratio"]
 
     figure_folder_path = Path(f"figures/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")   
-    load_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}")
-    save_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
-    mse_folder_path = Path(f"data_mse/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
+    load_model_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}")
+    save_model_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
+    load_mse_folder_path = Path(f"data_mse/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}")
+    save_mse_folder_path = Path(f"data_mse/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
 
     folder_path = {} 
     folder_path["figure"] = figure_folder_path
-    folder_path["load"] = load_folder_path
-    folder_path["save"] = save_folder_path
-    folder_path["mse"] = mse_folder_path
+    folder_path["load_model"] = load_model_folder_path
+    folder_path["save_model"] = save_model_folder_path
+    folder_path["load_mse"] = load_mse_folder_path
+    folder_path["save_mse"] = save_mse_folder_path
     
     return config, folder_path
 

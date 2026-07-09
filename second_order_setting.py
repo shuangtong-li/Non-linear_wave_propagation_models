@@ -44,6 +44,7 @@ class test_4:
 @dataclass
 class test_5: 
     test_name: str = "test_5"
+    steps = 100001
     lambda_r= 1e-10
     t_min_start_point = 4500 
     t_max_start_point = 4500 
@@ -71,4 +72,60 @@ class test_7:
     t_max_start_point = 5000 
     t_min_end_point = 4500
     t_max_end_point = 10000
+    phase_pro = 1
+
+@dataclass
+class test_8: 
+    '''load supervised learning with lr=1e-4 and batch size=4096'''
+    test_name: str = "test_8"
+    steps = 100001
+    lambda_r= 1e-10
+    t_min_start_point = 5000 
+    t_max_start_point = 5000 
+    t_min_end_point = 5000
+    t_max_end_point = 6000
+    phase_pro = 1
+
+@dataclass
+class test_9: 
+    '''load supervised learning with lr=1e-4 and batch size=4096'''
+    test_name: str = "test_9"
+    steps = 100001
+    lambda_r= 1e-21
+    t_min_start_point = 4500 
+    t_max_start_point = 5000 
+    t_min_end_point = 4500
+    t_max_end_point = 6000
+    phase_pro = 1
+
+@dataclass
+class test_10: 
+    '''
+    test for lambda_r
+    load lr=1e-4 and batch size=4096, steps=1000000 (local)
+    or lr=6e-5 and batch size=4096, steps=1000000 (snellius)
+    '''
+    test_name: str = "test_10"
+    steps = 100001
+    lambda_r= 1e-7
+    t_min_start_point = 4500 
+    t_max_start_point = 4500 
+    t_min_end_point = 4500 
+    t_max_end_point = 6500
+    phase_pro = 1
+
+@dataclass
+class test_12: 
+    '''
+    test for lambda_r
+    load lr=1e-4 and batch size=4096, steps=1000000 (local)
+    or lr=6e-5 and batch size=4096, steps=1000000 (snellius)
+    '''
+    test_name: str = "test_12"
+    steps = 500001
+    lambda_r= 1e-8
+    t_min_start_point = 4500 
+    t_max_start_point = 5020 
+    t_min_end_point = 4500 
+    t_max_end_point = 6500
     phase_pro = 1

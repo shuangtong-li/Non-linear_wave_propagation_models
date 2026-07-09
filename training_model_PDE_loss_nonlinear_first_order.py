@@ -4,21 +4,23 @@ import time
 
 from first_order_setting import *
 from PINN_1d import *
-from params import LinearHomo1D, NonlinearHomo1D
-from utils import get_path_test
+from params import NonlinearHomo1D
+from utils import get_path, create_path
 
 random_seed_name = 123
 torch.manual_seed(random_seed_name)
 np.random.seed(random_seed_name)
 
-N_sample_pde = 32
-N_sample_s = 2048
+load_lr = 7e-5
+new_lr = 1e-4
+N_sample_pde = 4096
+N_sample_s = 4096
 
 # PDE loss for k-wave: r1 1e12  r2 1e11  r3 1e8
 # PDE loss for k-wave at src: r1 1e13 r2 1e14 r3 1e8
 # boundary loss: 1e-3
 
-lambda_values = test_2()
+lambda_values = test_14()
 test_name = lambda_values.test_name
 lambda_r1 = lambda_values.lambda_r1
 lambda_r2 = lambda_values.lambda_r2
@@ -30,40 +32,45 @@ t_min_end_point = lambda_values.t_min_end_point
 t_max_end_point = lambda_values.t_max_end_point
 
 steps = lambda_values.steps
+load_point = lambda_values.load_point
 interval = 10000
 
 # steps = 100001
 # interval = 20000
-steps = 2
-interval = 1
+# steps = 2
+# interval = 1
 
 test = PINNTrainer(NonlinearHomo1D())
-config, folder_path = get_path_test(params=test.params, test_name=test_name)
+config, folder_path = get_path(params=test.params)
 
 model_type = config["model_type"]
+wave_type = config["wave_type"]
 pde_formulation = config["pde_formulation"]
 time_sampling_ratio = config["time_sampling_ratio"]
 
 assert pde_formulation == "first_order"
+assert wave_type == f"LW_{test.params.num_cycles}"
 
 figure_folder_path = folder_path["figure"]
-load_folder_path = folder_path["loadpoint"]
-save_folder_path = folder_path["savepoint"]
-# mse_folder_path = folder_path["mse"]
+load_model_folder_path = folder_path["load_model"]
+save_model_folder_path = folder_path["save_model"]
+load_mse_folder_path = folder_path["load_mse"]
+save_mse_folder_path = folder_path["save_mse"]
+
+for path in [figure_folder_path, save_model_folder_path, save_mse_folder_path]: 
+    create_path(path/f'{test_name}')
+
+mse_load_path = load_mse_folder_path/f"supervised_learning/step_1000000_lr_{load_lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt"
+pinn_load_path = load_model_folder_path/f"supervised_learning/step_1000000_lr_{load_lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt"
 
 load_point = 100000
-load_path = load_folder_path/f"step_{load_point}.pt"
+load_path = load_model_folder_path/f"supervised_learning/step_{load_point}_lr_{load_lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt"
+# load_path = load_model_folder_path/f"supervised_learning/step_{load_point}.pt"
 # load_path = load_folder_path/f"test_7/step_{load_point}_lambda_{lambda_r}.pt"
-pinn, optimiser, start_step = test.load_pinn(load_path=load_path, model=model_type)
+pinn, optimiser, start_step = test.load_pinn(load_path=pinn_load_path, model=model_type, lr=new_lr)
 final_step = steps+start_step
 
-# mse_s_history = loss_checkpoint['mse_s_history']
-# mse_r1_history = loss_checkpoint['mse_r1_history']
-# mse_r2_history = loss_checkpoint['mse_r2_history']
-# mse_r3_history = loss_checkpoint['mse_r3_history']
-# mse_r1_src_history = loss_checkpoint['mse_r1_src_history']
-# mse_r2_src_history = loss_checkpoint['mse_r2_src_history']
-# mse_r3_src_history = loss_checkpoint['mse_r3_src_history']
+mse_s_history, mse_u_history, mse_rho_history, mse_p_history, mse_r1_history, mse_r2_history, mse_r3_history, mse_r_history, rel_u_history, rel_rho_history, rel_p_history = test.load_full_loss(load_path=mse_load_path)
 
 if torch.cuda.is_available():
     torch.cuda.synchronize()
@@ -78,8 +85,8 @@ t_max_start = t_max_start_point * test.params.dt
 t_min_end = t_min_end_point * test.params.dt
 t_max_end = t_max_end_point * test.params.dt
 
-for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
-    test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=start_step, time_sampling_ratio=time_sampling_ratio, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{start_step}_x_{check_x_point}.png")
+# for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
+#     test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=start_step, time_sampling_ratio=time_sampling_ratio, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{start_step}_x_{check_x_point}.png")
                 
 plot_time = 0.0
 start_time = time.time()
@@ -95,15 +102,16 @@ for i in range(start_step+1, final_step):
     t_max = round(t_max_start + scaled_progress * (t_max_end - t_max_start), 10)
 
     '''boundary loss'''
-    MSE_S, loss_u, loss_rho, loss_p = test.compute_boundary_loss(pinn, N_sample_s, time_sampling_ratio)
+    # MSE_S, loss_u, loss_rho, loss_p = test.compute_boundary_loss(pinn, N_sample_s, time_sampling_ratio)
+    MSE_S, loss_u, loss_rho, loss_p, rel_u, rel_rho, rel_p = test.compute_boundary_loss_with_l2(pinn, N_sample_s, time_sampling_ratio)
 
     '''spectral PDE loss (three equations)'''
-    mse_r1, mse_r2, mse_r3 = test.compute_spectral_physical_loss(pinn, N_sample_pde)
-    MSE_PDE = mse_r1*lambda_r1 + mse_r2*lambda_r2 + mse_r3*lambda_r3
+    # mse_r1, mse_r2, mse_r3 = test.compute_spectral_physical_loss(pinn, N_sample_pde)
+    # MSE_PDE = mse_r1*lambda_r1 + mse_r2*lambda_r2 + mse_r3*lambda_r3
 
     '''PDE loss (three equations)'''
-    # mse_r1, mse_r2, mse_r3 = test.compute_physical_loss(pinn, N_sample_pde, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
-    # MSE_PDE = mse_r1*lambda_r1 + mse_r2*lambda_r2 + mse_r3*lambda_r3
+    mse_r1, mse_r2, mse_r3 = test.compute_physical_loss_nonlinear_homo(pinn, N_sample_pde, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
+    MSE_PDE = mse_r1*lambda_r1 + mse_r2*lambda_r2 + mse_r3*lambda_r3
     # mse_r1_src, mse_r2_src, mse_r3_src = test.compute_physical_loss_at_source(pinn, N_sample_src, t_min=t_min, t_max=t_max)
     # MSE_PDE_src = mse_r1_src*lambda_r1_src + mse_r2_src*lambda_r2_src + mse_r3_src*lambda_r3_src 
 
@@ -124,14 +132,17 @@ for i in range(start_step+1, final_step):
     loss = MSE_S + MSE_PDE
     loss.backward()
     optimiser.step()
-    
-    # mse_s_history.append(loss.item())
-    # mse_r1_history.append(mse_r1.item())
-    # mse_r2_history.append(mse_r2.item())
-    # mse_r3_history.append(mse_r3.item())
-    # mse_r1_src_history.append(mse_r1_src.item())
-    # mse_r2_src_history.append(mse_r2_src.item())
-    # mse_r3_src_history.append(mse_r3_src.item())
+
+    mse_s_history.append(loss.item())
+    mse_u_history.append(loss_u.item())
+    mse_rho_history.append(loss_rho.item())
+    mse_p_history.append(loss_p.item())
+    rel_u_history.append(rel_u.item())
+    rel_rho_history.append(rel_rho.item())
+    rel_p_history.append(rel_p.item())
+    mse_r1_history.append(mse_r1.item())
+    mse_r2_history.append(mse_r2.item())
+    mse_r3_history.append(mse_r3.item())
 
     if i % interval == 0:
         if torch.cuda.is_available():
@@ -163,9 +174,24 @@ for i in range(start_step+1, final_step):
 
         plot_start_time = time.time()
         for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
-            test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{i}_x_{check_x_point}_lambda_{lambda_r1}_{lambda_r2}_{lambda_r3}.png")
+            test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}.png")
         plot_time = time.time() - plot_start_time
 
-        test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_folder_path/f"step_{i}_lambda_{lambda_r1}_{lambda_r2}_{lambda_r3}.pt")
+        test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_model_folder_path/f"{test_name}/step_{i}.pt")
+
+        torch.save({
+            'step': i, 
+            'mse_s_history': mse_s_history,
+            'mse_u_history': mse_u_history,
+            'mse_rho_history': mse_rho_history,
+            'mse_p_history': mse_p_history,
+            'mse_r1_history': mse_r1_history,
+            'mse_r2_history': mse_r2_history,
+            'mse_r3_history': mse_r3_history,
+            'rel_u_history': rel_u_history, 
+            'rel_rho_history': rel_rho_history,
+            'rel_p_history': rel_p_history,
+        }, save_mse_folder_path/f'{test_name}/step_{i}.pt')
+
 
 print("finished training process. ")

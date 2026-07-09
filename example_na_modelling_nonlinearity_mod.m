@@ -33,8 +33,8 @@ clearvars;
 p0 = 10e6;                     % source pressure [Pa]
 c0 = 1500;                     % sound speed [m/s]
 rho0 = 1000;                   % density [kg/m^3]
-alpha_0 = 1e-6;                % absorption coefficient [dB/(MHz^2 cm)] (original : 0.25)
-sigma   = 1e-6;                  % shock parameter (original : 2)
+alpha_0 = 0.25;                % absorption coefficient [dB/(MHz^2 cm)] (original : 0.25)
+sigma   = 2;                  % shock parameter (original : 2)
 source_freq = 1e6;             % frequency [Hz]
 points_per_wavelength = 100;   % number of grid points per wavelength at f0
 wavelength_separation = 15;    % separation between the source and detector

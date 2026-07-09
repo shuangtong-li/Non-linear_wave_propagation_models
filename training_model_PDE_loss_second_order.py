@@ -5,21 +5,23 @@ from pathlib import Path
 
 from second_order_setting import *
 from PINN_1d import *
-from params import LinearHomo1D, LinearHomo1D_set2
+from params import LinearHomo1D
 from utils import get_path, create_path
 
 random_seed_name = 123
 torch.manual_seed(random_seed_name)
 np.random.seed(random_seed_name)
 
-N_sample_pde = 2048
-N_sample_s = 2048
+load_lr = 1e-4
+new_lr = 1e-4
+N_sample_pde = 4096
+N_sample_s = 4096
 
 # PDE loss for k-wave: r1 1e12  r2 1e11  r3 1e8
 # PDE loss for k-wave at src: r1 1e13 r2 1e14 r3 1e8
 # boundary loss: 1e-3
 
-lambda_values = test_7()
+lambda_values = test_8()
 test_name = lambda_values.test_name
 lambda_r = lambda_values.lambda_r
 phase_pro = lambda_values.phase_pro
@@ -29,14 +31,12 @@ t_min_end_point = lambda_values.t_min_end_point
 t_max_end_point = lambda_values.t_max_end_point
 
 steps = lambda_values.steps
-
-steps = 200001
 interval = 100000
 
 # steps = 100001
 # interval = 20000
-steps = 2
-interval = 1
+# steps = 2
+# interval = 1
 
 test = PINNTrainer(LinearHomo1D())
 config, folder_path = get_path(params=test.params)
@@ -48,23 +48,25 @@ time_sampling_ratio = config["time_sampling_ratio"]
 assert pde_formulation == "second_order"
 
 figure_folder_path = folder_path["figure"]
-load_folder_path = folder_path["loadpoint"]
-save_folder_path = folder_path["savepoint"]
-mse_folder_path = folder_path["mse"]
+load_model_folder_path = folder_path["load_model"]
+save_model_folder_path = folder_path["save_model"]
+load_mse_folder_path = folder_path["load_mse"]
+save_mse_folder_path = folder_path["save_mse"]
 
-for path in [figure_folder_path, save_folder_path, mse_folder_path]: 
+for path in [figure_folder_path, save_model_folder_path, save_mse_folder_path]: 
     create_path(path/f'{test_name}')
 
-load_point = 400000
-load_path = load_folder_path/f"supervised_learning/step_{load_point}.pt"
-pinn, optimiser, start_step = test.load_pinn(load_path=load_path, model=model_type)
+mse_load_path = load_mse_folder_path/f"supervised_learning/step_1000000_lr_{load_lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt"
+pinn_load_path = load_model_folder_path/f"supervised_learning/step_1000000_lr_{load_lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt"
+
+# load_point = 1000000
+# pinn_load_path = load_model_folder_path/f"supervised_learning/step_{load_point}.pt"
+# mse_load_path = load_mse_folder_path/f"supervised_learning/step_{load_point}.pt"
+
+pinn, optimiser, start_step = test.load_pinn(load_path=pinn_load_path, model=model_type, lr=new_lr)
 final_step = steps+start_step
 
-# mse_s_history = loss_checkpoint['mse_s_history']
-# mse_r1_history = loss_checkpoint['mse_r1_history']
-# mse_r2_history = loss_checkpoint['mse_r2_history']
-# mse_r3_history = loss_checkpoint['mse_r3_history']
-
+# mse_s_history, _, _, mse_p_history, mse_r1_history, mse_r2_history, mse_r3_history, _, _, rel_p_history = test.load_full_loss(load_path=mse_load_path)
 
 if torch.cuda.is_available():
     torch.cuda.synchronize()
@@ -78,8 +80,6 @@ t_min_start = t_min_start_point * test.params.dt
 t_max_start = t_max_start_point * test.params.dt
 t_min_end = t_min_end_point * test.params.dt
 t_max_end = t_max_end_point * test.params.dt
-
-t_max_start = 8000 * test.params.dt
 
 # test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=load_point, time_sampling_ratio=time_sampling_ratio, check_x_point=1010, save_path=f"figures/1d_linear_homo/{model_type}/local/Nt_{test.params.Nt}_Nx_{test.params.Nx}/step_{start_step}_check_1010.png")
         
@@ -149,6 +149,16 @@ for i in range(start_step+1, final_step):
             test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}.png")
         plot_time = time.time() - plot_start_time
 
-        test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_folder_path/f"{test_name}/step_{i}.pt")
+        test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_model_folder_path/f"{test_name}/step_{i}.pt")
+        
+        # torch.save({
+        #     'step': i, 
+        #     'mse_s_history': mse_s_history,
+        #     'mse_p_history': mse_p_history,
+        #     'mse_r1_history': mse_r1_history,
+        #     'mse_r2_history': mse_r2_history,
+        #     'mse_r3_history': mse_r3_history,
+        #     'rel_p_history': rel_p_history,
+        # }, save_mse_folder_path/f'{test_name}/step_{i}.pt')
 
 print("finished training process. ")

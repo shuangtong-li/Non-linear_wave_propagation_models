@@ -3,11 +3,14 @@ import numpy as np
 import h5py
 
 from PINN_1d import *
-from params import LinearHomo1D
+from params import LinearHomo1D, LinearHomo1D_2, NonlinearHomo1D
 
-params = LinearHomo1D()
+# params = LinearHomo1D()
+params = LinearHomo1D_2()
+# params = NonlinearHomo1D()
+
 with h5py.File(
-    f"data/1d_kWave_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}_local_3.mat", "r") as f:
+    f"data/1d_kWave_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}_local_{params.num_cycles}.mat", "r") as f:
     p_fd = np.array(f["sensor_data"]["p"]).T
     u_fd = np.array(f["sensor_data"]["ux"]).T
     rho_fd = np.array(f["sensor_data"]["rhox"]).T
@@ -18,7 +21,7 @@ assert rho_fd.shape == (params.Nx, params.Nt), f"Unexpected rho_fd shape: {rho_f
 
 
 # --- Modified Plot Part ---
-spatial_point = 510
+spatial_point = params.detector_pos
 
 plt.figure(figsize=(10, 6), dpi=300)
 
@@ -34,5 +37,5 @@ plt.grid(True, linestyle='--', alpha=0.5)
 
 plt.tight_layout()
 # plt.show()
-plt.savefig('local_wave.png', dpi=300)
+plt.savefig(f'LW_{params.num_cycles}_alpha0_{params.alpha_0}_x_{spatial_point}_set2.png', dpi=300)
 # plt.savefig('period_wave.png', dpi=300)
