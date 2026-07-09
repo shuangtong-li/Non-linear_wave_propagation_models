@@ -21,6 +21,8 @@ class LinearHomo1D:
     pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
     CFL: float = params_json['CFL']                                            # CFL number        
 
+    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
+
     # grid
     dx: float = c0 / (points_per_wavelength * source_freq) 
     Nx: int = wavelength_separation * points_per_wavelength + 20               # number of grid points in the x direction (distance + 20) [grid point]
@@ -35,7 +37,7 @@ class LinearHomo1D:
     # source
     source_pos: int = 10                                                        # source position [grid point]
     x0: float = (source_pos-1) * dx                                             # source position [m]
-    
+
     # sensor
     x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
     x: float = x_px * dx                                                        # distance between the source and detector [m]
@@ -59,7 +61,8 @@ class LinearHomo1D:
     Nt: int = round(t_end / dt)
     # print(f"dt: {dt}, dx: {dx}, rho0: {rho0}, c0:{c0}, p0:{p0}, f:{source_freq}")
 
-class LinearHomo1D_set2:
+
+class LinearHomo1D_2:
     '''based on K-Wave example 'example_na_modelling_nonlinearity.m' '''
     with open('params.json', 'r') as f:
         params_json = json.load(f)['LinearHomo1D_2']
@@ -76,7 +79,9 @@ class LinearHomo1D_set2:
     pml_size: int = params_json['pml_size']                                    # PML size   
     pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
     CFL: float = params_json['CFL']                                            # CFL number        
-
+    
+    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
+    
     # grid
     dx: float = c0 / (points_per_wavelength * source_freq) 
     Nx: int = wavelength_separation * points_per_wavelength + 20               # number of grid points in the x direction (distance + 20) [grid point]
@@ -131,6 +136,8 @@ class LinearHeter1D:
     pml_size: int = params_json['pml_size']                                    # PML size   
     pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
     CFL: float = params_json['CFL']                                            # CFL number        
+    
+    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
 
     # grid
     dx: float = c0 / (points_per_wavelength * source_freq)                     # grid point spacing [m]
@@ -146,7 +153,10 @@ class LinearHeter1D:
     # source
     source_pos: int = 10                                                        # source position [grid point]
     x0: float = (source_pos-1) * dx                                             # source position [m]
-    
+
+    # oscillation
+    num_cycles = 3
+
     # sensor
     x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
     x: float = x_px * dx                                                        # distance between the source and detector [m]
@@ -186,6 +196,8 @@ class NonlinearHomo1D:
     pml_size: int = params_json['pml_size']                                    # PML size   
     pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
     CFL: float = params_json['CFL']                                            # CFL number        
+    
+    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
 
     # grid
     dx: float = c0 / (points_per_wavelength * source_freq)                     # grid point spacing [m]
@@ -201,7 +213,10 @@ class NonlinearHomo1D:
     # source
     source_pos: int = 10                                                        # source position [grid point]
     x0: float = (source_pos-1) * dx                                             # source position [m]
-    
+
+    # oscillation
+    num_cycles = 6
+
     # sensor
     x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
     x: float = x_px * dx                                                        # distance between the source and detector [m]
@@ -241,6 +256,8 @@ class NonlinearHeter1D:
     pml_size: int = params_json['pml_size']                                    # PML size   
     pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
     CFL: float = params_json['CFL']                                            # CFL number        
+    
+    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
 
     # grid
     dx: float = c0 / (points_per_wavelength * source_freq)                     # grid point spacing [m]
