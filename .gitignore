@@ -16,3 +16,5 @@ checkpoint
 *.log
 *.txt
 *.zip
+uvadlc_practicals_2025/
+gen_1d_kwave_local_data.m
