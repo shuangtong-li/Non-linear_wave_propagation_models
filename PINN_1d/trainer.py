@@ -17,40 +17,40 @@ class PINNTrainer():
             print("GPU:", torch.cuda.get_device_name(0))
         self.solver = WavePropagation1D(params)
 
-    def get_pinn(self, model='FFE', scale=10.0):
+    def get_pinn(self, model='FFE', lr=1e-3, scale=10.0):
         if model == 'FFE': 
-            return self.get_pinn_FFE(scale=scale)
+            return self.get_pinn_FFE(lr=lr, scale=scale)
         elif model == 'SIREN': 
-            return self.get_pinn_SIREN()
+            return self.get_pinn_SIREN(lr=lr)
         elif model == 'FCN': 
             return self.get_pinn_FCN()
         # elif model == 'FFE_coupled': 
-        #     return self.get_pinn_FFE_coupled(scale=scale)
+        #     return self.get_pinn_FFE_coupled(lr=lr, scale=scale)
         else: 
             raise ValueError(f"Model {model} not supported. Choose from 'FFE', 'SIREN', or 'FCN'.")
 
-    def get_pinn_FFE(self, scale=10.0): 
+    def get_pinn_FFE(self, lr, scale=10.0): 
         '''initialise PINN with Fourier feature encoding.'''
         pinn = FourierPINN(in_dim=2, n_freq=64, hidden=128, layers=4, scale=scale).to(self.device)
-        optimiser = torch.optim.Adam(pinn.parameters(), amsgrad=True)
+        optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
     
-    def get_pinn_FCN(self): 
+    def get_pinn_FCN(self, lr): 
         '''initialise stardard PINN without Fourier feature encoding.'''
         pinn = StandardPINN(in_dim=2, hidden=128, layers=4).to(self.device)
-        optimiser = torch.optim.Adam(pinn.parameters(), amsgrad=True)
+        optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
     
-    def get_pinn_SIREN(self): 
+    def get_pinn_SIREN(self, lr): 
         '''initialise PINN with sine activation function (SIREN).'''
         pinn = SIRENPINN(in_dim=2, hidden=128, layers=4).to(self.device)
-        optimiser = torch.optim.Adam(pinn.parameters(), amsgrad=True)
+        optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
-    
-    def get_pinn_FFE_coupled(self, scale=10.0):
+
+    def get_pinn_FFE_coupled(self, lr, scale=10.0):
         '''initialise PINN with Fourier feature encoding and coupled output heads.'''
         pinn = FourierPINN_coupled(in_dim=2, n_freq=64, hidden=128, layers=4, scale=scale).to(self.device)
-        optimiser = torch.optim.Adam(pinn.parameters(), amsgrad=True)
+        optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
 
     def load_pinn(self, load_path=None, model='FFE', lr=None):
