@@ -437,28 +437,27 @@ def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave
     else:
         plt.show()
 
-def plot_training_curve(mse_s, mse_r1, mse_r2, mse_r3, pos_axvline=None, save_path=None): 
-    # mse_s = np.array(mse_s)
-    # mse_r1 = np.array(mse_r1)
-    # mse_r2 = np.array(mse_r2)
-    # mse_r3 = np.array(mse_r3)
-
+def plot_mean_square_error(mse_u, mse_rho, mse_p, batch_size, log=None, pos_axvline=None, save_path=None): 
     fig, ax = plt.subplots(figsize=(8, 6))
     alpha = 0.7
 
-    ax.plot(mse_s, label="MSE_S", color='black', alpha=alpha)
-    ax.plot(mse_r1, label="MSE_r1", color='red', alpha=alpha)
-    ax.plot(mse_r2, label="MSE_r2", color='orange', alpha=alpha)
-    ax.plot(mse_r3, label="MSE_r3", color='blue', alpha=alpha)
+    ax.plot(mse_u, label="u", color='blue', alpha=alpha)
+    ax.plot(mse_rho, label="rho", color='red', alpha=alpha)
+    ax.plot(mse_p, label="p", color='orange', alpha=alpha)
 
     ax.set_xlabel("Epoch")
-    ax.set_ylabel("Loss")
-    ax.set_yscale("log")
+    ax.set_ylabel("MSE")
+    if log is None: 
+        ax.set_ylim([0, 0.2])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
     ax.legend()
-    ax.set_title("Training Curve")
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
 
     if pos_axvline is not None:
         ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
     
     fig.tight_layout()
 
@@ -470,7 +469,7 @@ def plot_training_curve(mse_s, mse_r1, mse_r2, mse_r3, pos_axvline=None, save_pa
     
     plt.close(fig)
 
-def plot_relative_error(rel_u, rel_rho, rel_p, lr, batch_size, pos_axvline=None, save_path=None): 
+def plot_relative_error(rel_u, rel_rho, rel_p, batch_size, log=None, pos_axvline=None, save_path=None): 
     fig, ax = plt.subplots(figsize=(8, 6))
     alpha = 0.7
 
@@ -480,10 +479,44 @@ def plot_relative_error(rel_u, rel_rho, rel_p, lr, batch_size, pos_axvline=None,
 
     ax.set_xlabel("Epoch")
     ax.set_ylabel("relative error")
-    # ax.set_xlim([-0.5, 100000])
-    ax.set_ylim([0, 0.8])
+    if log is None:
+        ax.set_ylim([0, 0.8])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
     ax.legend()
-    ax.set_title(f"Training Curve, lr={lr}, batch_size={batch_size}")
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    
+    plt.close(fig)
+
+def plot_training_curve(mse_test, mse_val, batch_size, log=None, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(mse_test, label="Test", color='blue', alpha=alpha)
+    ax.plot(mse_val, label="Validation", color='red', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("Loss")
+    if log is None: 
+        ax.set_ylim([0, 0.2])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
+    ax.legend()
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
 
     if pos_axvline is not None:
         ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
@@ -526,4 +559,3 @@ def get_path(params):
 
 def create_path(path):
     path.mkdir(parents=True, exist_ok=True)
-

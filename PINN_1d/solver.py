@@ -455,6 +455,15 @@ class WavePropagation1D:
         Y = torch.tensor(np.stack([u_hat, rho_hat, p_hat], axis=1), dtype=torch.float32, device=device)
         return X, Y
     
+    def sample_batch_test(self, N, device, train_times):
+        ix = np.random.randint(0, self.params.Nx, N)
+        it = np.random.choice(train_times, size=N, replace=True)
+        x_hat, t_hat, u_hat, p_hat, rho_hat = self.scale(x=self.x_fd[ix], t=self.t_fd[it], u=self.u_fd[ix, it], p=self.p_fd[ix, it], rho=self.rho_fd[ix, it])
+
+        X = torch.tensor(np.stack([x_hat, t_hat], axis=1), dtype=torch.float32, device=device)
+        Y = torch.tensor(np.stack([u_hat, rho_hat, p_hat], axis=1), dtype=torch.float32, device=device)
+        return X, Y
+    
     def compute_amplitude(self, pressure):
         signal = pressure.flatten()
 
@@ -672,5 +681,3 @@ class WavePropagation1D:
             save_path_r3 = save_path.replace(".png", "_r3.png")
             exact_r3 = np.zeros_like(r3)
             plot_2d_pinn(exact_r3, t_ref, r3, i=step, check_x_point=check_x_point, save=save, save_path=save_path_r3, label='r3')
-
-    

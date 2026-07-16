@@ -9,20 +9,20 @@ from params import *
 torch.manual_seed(123)
 np.random.seed(123)
 
-# params = LinearHomo1D()
-# params = LinearHomo1D_2()
-params = NonlinearHomo1D
+params = NonlinearHomo1D()
 test = PINNTrainer(params)
-
 
 '''setting the path to load/save'''
 config, folder_path = get_path(params=test.params)
 
+pde_type = config["pde_type"]
 model_type = config["model_type"]
 wave_type = config["wave_type"]
 pde_formulation = config["pde_formulation"]
 time_sampling_ratio = config["time_sampling_ratio"]
 
+assert not isinstance(params, LinearHomo1D) or pde_type == "1d_linear_homo"
+assert not isinstance(params, NonlinearHomo1D) or pde_type == "1d_nonlinear_homo"
 assert pde_formulation == "supervised_learning"
 assert wave_type == f"LW_{params.num_cycles}"
 
@@ -30,9 +30,8 @@ figure_folder_path = folder_path["figure"]
 save_model_folder_path = folder_path["save_model"]
 save_mse_folder_path = folder_path["save_mse"]
 
-for path in [figure_folder_path, save_model_folder_path, save_mse_folder_path]: 
+for path in [figure_folder_path/f"lr_{lr}_bs_{N_sample_s}", save_model_folder_path, save_mse_folder_path]: 
     create_path(path)
-
 
 '''neural network settings'''
 steps = 1000001
@@ -41,9 +40,13 @@ interval = 100000
 # steps = 2
 # interval = 1
 
-lr = 1e-5
-N_sample_pde = 2048
-N_sample_s = 2048
+lr_start = 1e-3
+lr_end   = 1e-5
+transition = 400_000      # midpoint of decay
+width = 100_000           # controls smoothness
+
+N_sample_pde = 4096
+N_sample_s = 4096
 
 pinn, optimiser = test.get_pinn(model=model_type, lr=lr)
 
@@ -61,9 +64,6 @@ mse_r1_history = [0.0] * (steps - 1)
 mse_r2_history = [0.0] * (steps - 1)
 mse_r3_history = [0.0] * (steps - 1)
 mse_r_history = [0.0] * (steps - 1)
-# mse_r1_src_history = [0.0] * (steps - 1)
-# mse_r2_src_history = [0.0] * (steps - 1)
-# mse_r3_src_history = [0.0] * (steps - 1)
 
 plot_time = 0.0
 start_time = time.time()
@@ -74,9 +74,8 @@ for i in range(1, steps):
     optimiser.zero_grad()
 
     loss, loss_u, loss_rho, loss_p, rel_u, rel_rho, rel_p = test.compute_boundary_loss_with_l2(pinn, N_sample_s, time_sampling_ratio)
-    mse_r1, mse_r2, mse_r3 = test.compute_physical_loss_linear_homo(pinn, N_sample_pde, x_min=0.0, x_max=test.params.x_end, t_min=0.0, t_max=test.params.t_end)
-    mse_r = test.compute_physical_loss_nonlinear_homo_p(pinn, N_sample_pde, x_min=0.0, x_max=test.params.x_end, t_min=0.0, t_max=test.params.t_end)
-    # mse_r1_src, mse_r2_src, mse_r3_src = test.compute_source_sample_loss(pinn, N_sample_src, t_min=0.0, t_max=test.params.t_end)
+    mse_r1, mse_r2, mse_r3 = test.compute_physical_loss_nonlinear_homo(pinn, N_sample_pde, x_min=0.0, x_max=test.params.x_end, t_min=0.0, t_max=test.params.t_end)
+    mse_r = test.compute_single_nonlinear_second_order_pde_residual(pinn, N_sample_pde, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
 
     idx = i-1
     mse_s_history[idx] = loss.item()
@@ -90,10 +89,7 @@ for i in range(1, steps):
     mse_r2_history[idx] = mse_r2.item()
     mse_r3_history[idx] = mse_r3.item()
     mse_r_history[idx] = mse_r.item()
-    # mse_r1_src_history[idx] = mse_r1_src.item()
-    # mse_r2_src_history[idx] = mse_r2_src.item()
-    # mse_r3_src_history[idx] = mse_r3_src.item()  
-    
+
     loss.backward()
     optimiser.step()
 
@@ -114,7 +110,6 @@ for i in range(1, steps):
             f"MSE r1 {mse_r1.mean().item():.4e} | "
             f"MSE r2 {mse_r2.mean().item():.4e} | "
             f"MSE r3 {mse_r3.mean().item():.4e} \n"
-            f"MSE r {mse_r.mean().item():.4e}"
             # f"MSE r1_src {mse_r1_src.mean().item():.4e} | "
             # f"MSE r2_src {mse_r2_src.mean().item():.4e} | "
             # f"MSE r3_src {mse_r3_src.mean().item():.4e}"
@@ -126,7 +121,7 @@ for i in range(1, steps):
         plot_time = time.time() - plot_start_time
 
         # test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_folder_path/f'step_{i}_test_7.pt')
-        test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_model_folder_path/f'step_{i}_lr_{lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt')
+        test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_model_folder_path/f'lr_{lr}_bs_{N_sample_s}/step_{i}_lr_{lr}_bs_{N_sample_s}_scale_{round(test.solver.u_scale,2)}_{round(test.solver.rho_scale,2)}_{round(test.solver.p_scale,2)}.pt')
 
         torch.save({
             'step': i, 
