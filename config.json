@@ -1,5 +1,5 @@
 {
-    "pde_type": "1d_nonlinear_homo",
+    "pde_type": "1d_linear_homo",
     "model_type": "FFE",
     "wave_type": "LW_6", 
     "pde_formulation": "second_order",

@@ -53,7 +53,7 @@ class PINNTrainer():
         optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
 
-    def load_pinn(self, load_path=None, model='FFE', lr=None):
+    def load_pinn(self, load_path=None, model='FFE', lr=1e-3):
         if load_path and lr: 
             checkpoint = torch.load(load_path, map_location=self.device, weights_only=True)
         else: 
@@ -67,7 +67,11 @@ class PINNTrainer():
             pinn = StandardPINN(in_dim=2, hidden=128, layers=4).to(self.device)
         
         pinn.load_state_dict(checkpoint['model_state_dict'])
-        optimiser = torch.optim.Adam(pinn.parameters(), lr=lr)
+        optimiser = torch.optim.Adam(
+            pinn.parameters(),
+            lr=lr,
+            amsgrad=True,
+        )
         optimiser.load_state_dict(checkpoint['optimizer_state_dict'])
         i = checkpoint['step']
 
@@ -173,7 +177,30 @@ class PINNTrainer():
         mse_r3_history = loss_checkpoint['mse_r3_history']
         mse_r_history = loss_checkpoint['mse_r_history']
 
-        return mse_s_test_history, mse_u_test_history, mse_rho_test_history, mse_p_test_history, mse_s_val_history, mse_u_val_history, mse_rho_val_history, mse_p_val_history, rel_u_test_history, rel_rho_test_history, rel_p_test_history, rel_u_val_history, rel_rho_val_history, rel_p_val_history, mse_r1_history, mse_r2_history, mse_r3_history, mse_r_history
+        return (
+            mse_s_test_history,
+            mse_u_test_history,
+            mse_rho_test_history,
+            mse_p_test_history,
+
+            mse_s_val_history,
+            mse_u_val_history,
+            mse_rho_val_history,
+            mse_p_val_history,
+
+            rel_u_test_history,
+            rel_rho_test_history,
+            rel_p_test_history,
+
+            rel_u_val_history,
+            rel_rho_val_history,
+            rel_p_val_history,
+
+            mse_r1_history,
+            mse_r2_history,
+            mse_r3_history,
+            mse_r_history,
+        )
 
     def get_full_residuals(self, steps): 
         '''prelocate full residuals'''

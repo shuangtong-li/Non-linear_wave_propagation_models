@@ -104,28 +104,58 @@ class test_10:
     test for lambda_r
     load lr=1e-4 and batch size=4096, steps=1000000 (local)
     or lr=6e-5 and batch size=4096, steps=1000000 (snellius)
+    new_lr = 1e-4
     '''
     test_name: str = "test_10"
     steps = 100001
-    lambda_r= 1e-7
+    lambda_r= 1e-8
     t_min_start_point = 4500 
     t_max_start_point = 4500 
     t_min_end_point = 4500 
     t_max_end_point = 6500
     phase_pro = 1
 
-@dataclass
+class test_11: 
+    '''
+    test for lambda_r
+    load lr=1e-4 and batch size=4096, steps=1000000 (local)
+    or lr=6e-5 and batch size=4096, steps=1000000 (snellius)
+    new_lr = 1e-3
+    '''
+    test_name: str = "test_11"
+    steps = 100001
+    lambda_r= 1e-8
+    t_min_start_point = 4500 
+    t_max_start_point = 4500 
+    t_min_end_point = 4500 
+    t_max_end_point = 6500
+    phase_pro = 1
+
 class test_12: 
     '''
     test for lambda_r
     load lr=1e-4 and batch size=4096, steps=1000000 (local)
     or lr=6e-5 and batch size=4096, steps=1000000 (snellius)
+    new_lr = 
     '''
     test_name: str = "test_12"
     steps = 500001
     lambda_r= 1e-8
     t_min_start_point = 4500 
-    t_max_start_point = 5020 
+    t_max_start_point = 5620 
     t_min_end_point = 4500 
     t_max_end_point = 6500
+    phase_pro = 1
+
+class test_13: 
+    '''
+    using amsgrad for supervised learning
+    test for different training steps
+    '''
+    test_name: str = "test_13"
+    lambda_r= 1e-8
+    t_min_start_point = 4500 
+    t_max_start_point = 5000 
+    t_min_end_point = 4500 
+    t_max_end_point = 10000
     phase_pro = 1

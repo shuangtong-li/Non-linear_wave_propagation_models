@@ -194,7 +194,7 @@ def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_
             )
 
 
-    plt.suptitle(f"K-Wave vs PINN at x coordinate {check_x_point}, Step {i},")
+    plt.suptitle(f"K-Wave vs PINN at x coordinate {check_x_point}, Step {i}")
     plt.tight_layout()
     
     if save_path is not None:
@@ -203,7 +203,50 @@ def plot_2d_u_rho_p(t_fd, u_pred_t, u_kwave, rho_pred_t, rho_kwave, p_pred_t, p_
     else: 
         plt.show()
 
-    # plt.close(fig)
+    plt.close(fig)
+
+def plot_2d_p(t_fd, p_pred_t, p_kwave, i, time_sampling_ratio, t_sampling_min, t_sampling_max, check_x_point, save_path=None):
+    fig, ax = plt.subplots(figsize=(5, 4))
+
+    # Plot K-Wave and PINN solutions
+    ax.plot(t_fd, p_kwave, label="K-Wave solution",
+            color="red", linewidth=0.8)
+    ax.plot(t_fd, p_pred_t, label="PINN prediction",
+            color="blue", linewidth=0.8)
+
+    ax.set_xlabel("t [s]")
+    ax.set_ylabel(r"Pressure $p$ [$\mathrm{mPa}$]")
+    ax.legend()
+
+    t_mid = t_fd[int(len(t_fd) * time_sampling_ratio)]
+
+    ax.axvline(
+        x=t_mid,
+        color="black",
+        linestyle=":",
+        linewidth=1.2,
+    )
+
+    if t_sampling_min is not None and t_sampling_max is not None:
+        ax.axvspan(
+            t_sampling_min,
+            t_sampling_max,
+            color="orange",
+            alpha=0.2,
+        )
+
+    fig.suptitle(
+        f"K-Wave vs PINN at x coordinate {check_x_point}, Step {i}"
+    )
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi=300)
+        print(f"Saved figure at {save_path} successfully.")
+    else:
+        plt.show()
+
+    plt.close(fig)
 
 def plot_2d_u_rho_p_fixed_t(x_fd, u_pred_x, u_kwave, rho_pred_x, rho_kwave, p_pred_x, p_kwave, i, check_t_point, save_path=None):  
     '''full spatial domain with fixed t coordinate''' 

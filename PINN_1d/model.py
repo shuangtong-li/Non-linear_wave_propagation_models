@@ -70,6 +70,40 @@ class FourierPINN(nn.Module):
         nn.init.normal_(self.head_p.weight, mean=0.0, std=amp_p)
         nn.init.constant_(self.head_p.bias, 0.0)
 
+class FourierPINN_coupled(nn.Module):
+    def __init__(self, in_dim=2, n_freq=64, hidden=128, layers=4, scale=10.0):
+        super().__init__()
+
+        self.ff = FourierFeatures(in_dim, n_freq, scale)
+        ff_dim = 2 * n_freq
+
+        # Shared backbone
+        backbone = [
+            nn.Linear(ff_dim, hidden),
+            nn.Softplus()
+        ]
+        for _ in range(layers - 1):
+            backbone += [
+                nn.Linear(hidden, hidden),
+                nn.Softplus()
+            ]
+
+        self.backbone = nn.Sequential(*backbone)
+
+        self.head_u = nn.Linear(hidden, 1)
+        self.head_rho = nn.Linear(hidden, 1)
+        self.head_p = nn.Linear(hidden, 1)
+
+    def forward(self, x):
+        x = self.ff(x)
+        h = self.backbone(x)
+
+        u = self.head_u(h)
+        rho = self.head_rho(h)
+        p = self.head_p(h)
+
+        return torch.cat([u, rho, p], dim=1)
+
 class StandardPINN(nn.Module):
     def __init__(self, in_dim=2, hidden=64, layers=4):
         super().__init__()
