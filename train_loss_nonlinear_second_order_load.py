@@ -82,7 +82,7 @@ t_min_end = t_min_end_point * test.params.dt
 t_max_end = t_max_end_point * test.params.dt
 
 # for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
-#     test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=start_step, time_sampling_ratio=time_sampling_ratio, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{start_step}_x_{check_x_point}.png")
+#     test.solver.plot_pinn_result_against_kwave_first_order(pinn=pinn, step=start_step, time_sampling_ratio=time_sampling_ratio, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{start_step}_x_{check_x_point}.png")
                 
 plot_time = 0.0
 start_time = time.time()
@@ -169,8 +169,8 @@ for i in range(start_step+1, final_step):
 
         plot_start_time = time.time()
         for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
-            test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}_lambda_{lambda_values.lambda_r}.png")
-            # test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}_lr_{load_lr}_{new_lr}_bs_{N_sample_s}.png")
+            test.solver.plot_pinn_result_against_kwave_second_order(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}_lambda_{lambda_values.lambda_r}.png")
+            # test.solver.plot_pinn_result_against_kwave_second_order(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}_lr_{load_lr}_{new_lr}_bs_{N_sample_s}.png")
         plot_time = time.time() - plot_start_time
 
         test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_model_folder_path/f"{test_name}/step_{i}.pt")

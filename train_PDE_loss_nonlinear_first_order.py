@@ -16,7 +16,7 @@ np.random.seed(random_seed_name)
 # PDE loss for k-wave at src: r1 1e13 r2 1e14 r3 1e8
 # boundary loss: 1e-3
 
-lambda_values = test_11()
+lambda_values = test_15()
 test_name = lambda_values.test_name
 lambda_r1 = lambda_values.lambda_r1
 lambda_r2 = lambda_values.lambda_r2
@@ -34,7 +34,7 @@ lr = 1e-3
 N_sample_pde = 2048
 N_sample_s = 2048
 
-steps = 500_001
+steps = 1_000_001
 interval = 100_000
 # steps = 2
 # interval = 1
@@ -123,7 +123,7 @@ t_min_end = t_min_end_point * test.params.dt
 t_max_end = t_max_end_point * test.params.dt
 
 # for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
-#     test.solver.plot_pinn_result_against_kwave_local(pinn=pinn, step=start_step, time_sampling_ratio=time_sampling_ratio, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{start_step}_x_{check_x_point}.png")
+#     test.solver.plot_pinn_result_against_kwave_first_order(pinn=pinn, step=start_step, time_sampling_ratio=time_sampling_ratio, check_x_point=check_x_point, save_path=figure_folder_path/f"step_{start_step}_x_{check_x_point}.png")
                 
 plot_time = 0.0
 start_time = time.time()
@@ -139,33 +139,12 @@ for i in range(start_step+1, final_step):
     t_max = round(t_max_start + scaled_progress * (t_max_end - t_max_start), 10)
 
     '''boundary loss'''
-    # MSE_S, loss_u, loss_rho, loss_p = test.compute_boundary_loss(pinn, N_sample_s, time_sampling_ratio)
     MSE_S, loss_u, loss_rho, loss_p, rel_u, rel_rho, rel_p = test.compute_boundary_loss_with_l2(pinn, N_sample_s, time_sampling_ratio)
 
-    '''spectral PDE loss (three equations)'''
-    # mse_r1, mse_r2, mse_r3 = test.compute_spectral_physical_loss(pinn, N_sample_pde)
-    # MSE_PDE = mse_r1*lambda_r1 + mse_r2*lambda_r2 + mse_r3*lambda_r3
-
     '''PDE loss (three equations)'''
-    mse_r1, mse_r2, mse_r3 = test.compute_physical_loss_nonlinear_homo(pinn, N_sample_pde, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
+    mse_r1, mse_r2, mse_r3 = test.compute_nonlinear_first_order_pde_residual(pinn, N_sample_pde, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
     MSE_PDE = mse_r1*lambda_r1 + mse_r2*lambda_r2 + mse_r3*lambda_r3
-    # mse_r1_src, mse_r2_src, mse_r3_src = test.compute_physical_loss_at_source(pinn, N_sample_src, t_min=t_min, t_max=t_max)
-    # MSE_PDE_src = mse_r1_src*lambda_r1_src + mse_r2_src*lambda_r2_src + mse_r3_src*lambda_r3_src 
 
-    '''PDE loss (single equation)'''
-    # mse_r = test.compute_single_second_order_pde_residual(pinn, N_sample_pde, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
-    # mse_r_src = test.compute_single_second_order_pde_residual_at_source(pinn, N_sample_src, t_min=t_min, t_max=t_max)
-    # MSE_PDE = mse_r * lambda_r
-    # MSE_PDE_src = mse_r_src * lambda_r_src
-    
-    '''period loss, charactistic loss'''
-    # MSE_char, MSE_char_u, MSE_char_rho, MSE_char_p = test.compute_characteristic_loss(pinn, N_sample_char, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
-    # MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p = test.compute_periodicity_loss(pinn, N_sample_period, x_min=x_min, x_max=x_max, t_min=t_min, t_max=t_max)
-    # MSE_period_2, MSE_period_u, MSE_period_rho, MSE_period_p = test.compute_periodicity_loss_between_trained_and_untrained(pinn, N_sample_period, x_min=x_min, x_max=x_max)
-    
-    '''pressure source function loss'''
-    # MSE_src = test.compute_source_pressure_loss(pinn, N_sample_src, t_min=0.0, t_max=t_max_end)
-    
     loss = MSE_S + MSE_PDE
     loss.backward()
     optimiser.step()
@@ -202,8 +181,12 @@ for i in range(start_step+1, final_step):
         )
 
         plot_start_time = time.time()
-        for check_x_point in [110, 510, 910, 1010, 1110, 1210, 1510]:
-            test.solver.plot_pinn_result_against_kwave_first_order(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}.png")
+        for check_x_point in [10, 110, 510, 910, 1110, 1510]:
+            test.solver.plot_pinn_result_against_kwave_first_order(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point+1, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}.png")
+        for check_t_point in [0, 2000, 4000, 6000, 8000, 10000]:
+            test.solver.plot_pinn_result_against_kwave_local_fixed_t(pinn=pinn, step=i, check_t_point=check_t_point+1, save_path=figure_folder_path/f'{test_name}/step_{i}_t_{check_t_point}.png')
+
+        
         plot_time = time.time() - plot_start_time
 
         test.save_checkpoint(pinn, optimiser, i, start_time, end_time, path=save_model_folder_path/f"{test_name}/step_{i}.pt")

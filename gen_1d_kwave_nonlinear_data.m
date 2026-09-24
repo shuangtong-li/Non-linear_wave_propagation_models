@@ -2,17 +2,22 @@ clearvars;
 
 %% parameters
 params = jsondecode(fileread('params.json'));
-p0 = params.NonlinearHomo1D.p0;
-c0 = params.NonlinearHomo1D.c0;
-rho0 = params.NonlinearHomo1D.rho0;
-alpha_0 = params.NonlinearHomo1D.alpha_0;
-sigma = params.NonlinearHomo1D.sigma;
-source_freq = params.NonlinearHomo1D.source_freq;
-points_per_wavelength = params.NonlinearHomo1D.points_per_wavelength;
-wavelength_separation = params.NonlinearHomo1D.wavelength_separation;
-pml_size = params.NonlinearHomo1D.pml_size;
-pml_alpha = params.NonlinearHomo1D.pml_alpha;
-CFL = params.NonlinearHomo1D.CFL;
+case_name = 'BonA_2';
+
+p0 = params.(case_name).p0;
+c0 = params.(case_name).c0;
+rho0 = params.(case_name).rho0;
+alpha_0 = params.(case_name).alpha_0; % control attenuation
+% sigma = params.(case_name).sigma; % control nonlinearity
+source_freq = params.(case_name).source_freq;
+points_per_wavelength = params.(case_name).points_per_wavelength;
+wavelength_separation = params.(case_name).wavelength_separation;
+pml_size = params.(case_name).pml_size;
+pml_alpha = params.(case_name).pml_alpha;
+CFL = params.(case_name).CFL;
+
+BonA = params.(case_name).BonA;
+Nt = params.(case_name).Nt;
 
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
@@ -39,9 +44,9 @@ x = x_px * dx;
 sensor.record = {'p','u','rho'};
 
 %% nonlinearity
-mach_num = p0 / (rho0 * c0.^2);
-k = 2 * pi * source_freq / c0;
-BonA = 2 * (sigma / (mach_num * k * x) - 1);
+% mach_num = p0 / (rho0 * c0.^2);
+% k = 2 * pi * source_freq / c0;
+% BonA = 2 * (sigma / (mach_num * k * x) - 1);
 medium.BonA = BonA;
 
 input_args = {'PlotFreq', 20, 'PlotScale', [-1, 1] * p0 * 1.05, ...
@@ -50,8 +55,9 @@ input_args = {'PlotFreq', 20, 'PlotScale', [-1, 1] * p0 * 1.05, ...
 %% time
 points_per_period = round(points_per_wavelength / CFL);
 dt = 1 / (points_per_period * source_freq);
-t_end = 25e-6;
-Nt = round(t_end / dt);
+%t_end = 25e-6;
+%Nt = round(t_end / dt);
+t_end = round(Nt * dt);
 kgrid.setTime(Nt, dt);
 
 tc = 3 / source_freq;          % Center time of the pulse 
@@ -83,7 +89,7 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_local.mat', round(BonA), Nt, Nx);
+filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_y2.mat', round(BonA), Nt, Nx);
 fullpath = fullfile(data_dir, filename);
 
 save(fullpath, 'sensor_data', 'kgrid', 'medium', 'source', '-v7.3');

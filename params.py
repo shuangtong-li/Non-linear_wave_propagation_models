@@ -15,6 +15,7 @@ class LinearHomo1D:
     alpha_0: float = params_json['alpha_0']                                    # absorption coefficient [dB/(MHz^2 cm)]
     sigma: float = params_json['sigma']                                        # shock parameter
     source_freq: float = params_json['source_freq']                            # frequency [Hz]
+    #20_000 Hz
     points_per_wavelength: int = params_json['points_per_wavelength']          # number of grid points per wavelength at f0 [grid point]
     wavelength_separation: int = params_json['wavelength_separation']          # separation (number of waves) between the source and detector
     pml_size: int = params_json['pml_size']                                    # PML size   

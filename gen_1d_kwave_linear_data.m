@@ -19,6 +19,10 @@ pml_size = model_params.pml_size;
 pml_alpha = model_params.pml_alpha;
 CFL = model_params.CFL;
 
+%BonA = model_params.BonA;
+%num_cycles = model_params.cycles;
+%Nt = model_params.Nt;
+
 %% grid
 dx = c0 / (points_per_wavelength * source_freq);
 Nx = wavelength_separation * points_per_wavelength + 20;

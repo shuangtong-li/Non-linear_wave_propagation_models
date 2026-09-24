@@ -1,8 +1,14 @@
 import numpy as np
+import torch
 import matplotlib.pyplot as plt
 import h5py
 import json
+import os
+import psutil
+import gc
 from pathlib import Path
+from matplotlib.colors import TwoSlopeNorm, LinearSegmentedColormap
+
 
 # def plot_2d_all_models(p_mendousse, t_fd, p_pred_t, p_fd_line, c0_2rho_pinn, c0_2rho_kwave, i, x_trial, save=False, save_path=None):  
 #     # p_fd_line = p_fd_line.detach().cpu().numpy().flatten() if torch.is_tensor(p_fd_line) else np.array(p_fd_line).flatten()
@@ -248,6 +254,38 @@ def plot_2d_p(t_fd, p_pred_t, p_kwave, i, time_sampling_ratio, t_sampling_min, t
 
     plt.close(fig)
 
+def plot_2d_p_no_data(t_fd, p_pred_t, i, t_sampling_min, t_sampling_max, check_x_point, save_path=None):
+    fig, ax = plt.subplots(figsize=(5, 4))
+
+    # Plot PINN solutions
+    ax.plot(t_fd, p_pred_t, label="PINN prediction",
+            color="blue", linewidth=0.8)
+
+    ax.set_xlabel("t [s]")
+    ax.set_ylabel(r"Pressure $p$ [$\mathrm{mPa}$]")
+    ax.legend()
+
+    if t_sampling_min is not None and t_sampling_max is not None:
+        ax.axvspan(
+            t_sampling_min,
+            t_sampling_max,
+            color="orange",
+            alpha=0.2,
+        )
+
+    fig.suptitle(
+        f"K-Wave vs PINN at x coordinate {check_x_point}, Step {i}"
+    )
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi=300)
+        print(f"Saved figure at {save_path} successfully.")
+    else:
+        plt.show()
+
+    plt.close(fig)
+
 def plot_2d_u_rho_p_fixed_t(x_fd, u_pred_x, u_kwave, rho_pred_x, rho_kwave, p_pred_x, p_kwave, i, check_t_point, save_path=None):  
     '''full spatial domain with fixed t coordinate''' 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharex=True)
@@ -416,37 +454,101 @@ def plot_2d_pinn_src(p_mendousse, t_fd, p_pred_t, S_M, i, check_x_point, save=Fa
     
     plt.close(fig)
 
-def plot_3d(X, T, u, rho, p, i, save_path=None):
-    fig = plt.figure(figsize=(14, 5))
-    fig.set_title(f"PINN Prediction at step {i}")
+def plot_3d_u_rho_p(X, T, u, rho, p, i, save_path=None):
+    fig = plt.figure(figsize=(18, 5))
+    fig.suptitle(f"PINN Prediction at step {i}")
 
-
-    ax1 = fig.add_subplot(122, projection="3d")
-    ax1.plot_surface(X, T, u, cmap="viridis")
+    # Velocity
+    ax1 = fig.add_subplot(131, projection="3d")
+    ax1.plot_surface(X, T, u, cmap="viridis", linewidth=0)
     ax1.set_xlabel("x [m]")
     ax1.set_ylabel("t [s]")
     ax1.set_zlabel(r"Velocity $u$ [$\mathrm{m\,s^{-1}}$]")
 
-    # ax2 = fig.add_subplot(122, projection="3d")
-    # ax2.plot_surface(X, T, rho, cmap="viridis")
-    # ax2.set_xlabel("x [m]")
-    # ax2.set_ylabel("t [s]")
-    # ax2.set_zlabel(r"Density $\rho$ [$\mathrm{kg\,m^{-3}}$]")
-    
-    # ax3 = fig.add_subplot(121, projection="3d")
-    # ax3.plot_surface(X, T, p, cmap="viridis")
-    # ax3.set_xlabel("x [m]")
-    # ax3.set_ylabel("t [s]")
-    # ax3.set_zlabel("Pressure [mPa]")
+    # Density
+    ax2 = fig.add_subplot(132, projection="3d")
+    ax2.plot_surface(X, T, rho, cmap="viridis", linewidth=0)
+    ax2.set_xlabel("x [m]")
+    ax2.set_ylabel("t [s]")
+    ax2.set_zlabel(r"Density $\rho$ [$\mathrm{kg\,m^{-3}}$]")
+
+    # Pressure
+    ax3 = fig.add_subplot(133, projection="3d")
+    ax3.plot_surface(X, T, p, cmap="viridis", linewidth=0)
+    ax3.set_xlabel("x [m]")
+    ax3.set_ylabel("t [s]")
+    ax3.set_zlabel("Pressure [mPa]")
 
     plt.tight_layout()
 
-    if save_path is not None: 
+    if save_path is not None:
         save_path = save_path.replace(".png", "_3d.png")
-        plt.savefig(save_path, dpi=300)
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        print(f"Saved figure at {save_path} successfully.")
+    else:
+        plt.show()
+
+    plt.close()
+
+def plot_3d_p(X, T, p, i, save_path=None):
+    fig = plt.figure(figsize=(10, 7))
+    ax = fig.add_subplot(111, projection="3d")
+
+    max_abs = np.max(np.abs(p))
+    norm = TwoSlopeNorm(vmin=-max_abs, vcenter=0, vmax=max_abs)
+    cmap = LinearSegmentedColormap.from_list("compressed_coolwarm", [(0.00, plt.cm.coolwarm(0.00)), (0.45, plt.cm.coolwarm(0.35)), (0.49, "white"), (0.51, "white"), (0.55, plt.cm.coolwarm(0.65)), (1.00, plt.cm.coolwarm(1.00))])
+    
+    surf = ax.plot_surface(X, T, p, cmap=cmap, norm=norm, antialiased=False, shade=False, rcount=1000, ccount=1000)
+
+    ax.set_xlabel("x [m]")
+    ax.set_ylabel("t [s]")
+    ax.set_zlabel("Pressure [Pa]")
+    ax.set_title(f"PINN Pressure Prediction at Step {i}")
+
+    ax.view_init(elev=30, azim=0)
+
+    fig.colorbar(surf, ax=ax, shrink=0.6, aspect=15, label="Pressure [Pa]")
+
+    plt.tight_layout()
+
+    if save_path is not None:
+        save_path = save_path.replace(".png", "_3d.png")
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+    else:
+        plt.show()
+
+    plt.close()
+
+def plot_3d_angles(X, T, p, i, save_path=None):
+    fig = plt.figure(figsize=(16, 6))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1, 1, 0.05], wspace=0.15)
+    angles = [(30, -60), (30, 0)]
+    max_abs = np.max(np.abs(p))
+    norm = TwoSlopeNorm(vmin=-max_abs, vcenter=0, vmax=max_abs)
+    cmap = LinearSegmentedColormap.from_list("compressed_coolwarm", [(0.00, plt.cm.coolwarm(0.00)), (0.45, plt.cm.coolwarm(0.35)), (0.49, "white"), (0.51, "white"), (0.55, plt.cm.coolwarm(0.65)), (1.00, plt.cm.coolwarm(1.00))])
+
+    axes = []
+    for j, (elev, azim) in enumerate(angles):
+        ax = fig.add_subplot(gs[0, j], projection="3d")
+        surf = ax.plot_surface(X, T, p, cmap=cmap, norm=norm, linewidth=0.1, edgecolor="k", antialiased=True, shade=False)
+        ax.set_xlabel("x [m]")
+        ax.set_ylabel("t [s]")
+        ax.set_zlabel("Pressure [Pa]")
+        ax.set_title(f"View {j+1}: elev={elev}°, azim={azim}°")
+        ax.view_init(elev=elev, azim=azim)
+        axes.append(ax)
+
+    cax = fig.add_subplot(gs[0, 2])
+    fig.colorbar(surf, cax=cax, label="Pressure [Pa]")
+    fig.suptitle(f"PINN Pressure Prediction at Step {i}", fontsize=14)
+    plt.tight_layout()
+
+    if save_path is not None: 
+        save_path = save_path.replace(".png", "_3views.png")
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
     else: 
         plt.show()
-    
+
     plt.close()
 
 def load_mat_file(BonA, Nt, Nx):
@@ -480,10 +582,29 @@ def plot_amplitude(f_index, f_value, mendousse_f_index, mendousse_f_value, kwave
     else:
         plt.show()
 
-def plot_mean_square_error(mse_u, mse_rho, mse_p, batch_size, log=None, pos_axvline=None, save_path=None): 
+def smooth_ema(data, weight=0.9999):
+    smoothed = np.zeros_like(data)
+    last = data[0]
+
+    for i, point in enumerate(data):
+        smoothed_val = last * weight + (1 - weight) * point
+        smoothed[i] = smoothed_val
+        last = smoothed_val
+
+    return smoothed
+
+def plot_mse_u_rho_p(mse_u, mse_rho, mse_p, batch_size, log=None, pos_axvline=None, save_path=None): 
     fig, ax = plt.subplots(figsize=(8, 6))
     alpha = 0.7
 
+    u_smoothed = smooth_ema(mse_u, weight=0.9)
+    rho_smoothed = smooth_ema(mse_rho, weight=0.9)
+    p_smoothed = smooth_ema(mse_p, weight=0.9)
+
+    ax.plot(u_smoothed, color='blue', alpha=alpha)
+    ax.plot(rho_smoothed, color='red', alpha=alpha)
+    ax.plot(p_smoothed, color='orange', alpha=alpha)
+    
     ax.plot(mse_u, label="u", color='blue', alpha=alpha)
     ax.plot(mse_rho, label="rho", color='red', alpha=alpha)
     ax.plot(mse_p, label="p", color='orange', alpha=alpha)
@@ -510,6 +631,130 @@ def plot_mean_square_error(mse_u, mse_rho, mse_p, batch_size, log=None, pos_axvl
     else: 
         plt.show()
     
+    plt.close(fig)
+
+
+def plot_mse_p(mse_p, batch_size, log=None, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    p_smoothed = smooth_ema(mse_p)
+
+    ax.plot(mse_p, label="p", color='orange', alpha=alpha)
+    ax.plot(p_smoothed, color='grey', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("MSE")
+    if log is None: 
+        ax.set_ylim([0, 0.2])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
+    ax.legend()
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    plt.close(fig)
+
+def plot_mse_r1_r2_r3(mse_r1, mse_r2, mse_r3, batch_size, log=None, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(mse_r1, label="r1", color='blue', alpha=alpha)
+    ax.plot(mse_r2, label="r2", color='red', alpha=alpha)
+    ax.plot(mse_r3, label="r3", color='green', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("MSE")
+    if log is None: 
+        ax.set_ylim([0, 0.2])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
+    ax.legend()
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    
+    plt.close(fig)
+
+def plot_mse_r(mse_r, batch_size, log=None, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(mse_r, label="r", color='orange', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("MSE")
+    if log is None: 
+        ax.set_ylim([0, 0.2])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
+    ax.legend()
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    plt.close(fig)
+
+def plot_mse_r_src(mse_r, mse_r_src, batch_size, log=None, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(mse_r, label="MSE", color='blue', alpha=alpha)
+    ax.plot(mse_r_src, label="MSE_src", color='red', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("MSE")
+    if log is None: 
+        ax.set_ylim([0, 0.2])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
+    ax.legend()
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
     plt.close(fig)
 
 def plot_relative_error(rel_u, rel_rho, rel_p, batch_size, log=None, pos_axvline=None, save_path=None): 
@@ -544,12 +789,42 @@ def plot_relative_error(rel_u, rel_rho, rel_p, batch_size, log=None, pos_axvline
     
     plt.close(fig)
 
+def plot_relative_error_p(rel_p, batch_size, log=None, pos_axvline=None, save_path=None): 
+    fig, ax = plt.subplots(figsize=(8, 6))
+    alpha = 0.7
+
+    ax.plot(rel_p, label="p", color='orange', alpha=alpha)
+
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("relative error")
+    if log is None:
+        ax.set_ylim([0, 0.8])
+    else: 
+        ax.set_yscale("log")
+        save_path = save_path.with_name(f"{save_path.stem}_log{save_path.suffix}") if save_path is not None else None
+    ax.legend()
+    ax.set_title(f"Training Curve, batch_size={batch_size}")
+
+    if pos_axvline is not None:
+        ax.axvline(x=pos_axvline, linestyle="--", linewidth=2)
+    ax.axhline(y=0.01, linestyle="--", linewidth=1, color="black")
+    
+    fig.tight_layout()
+
+    if save_path is not None: 
+        plt.savefig(save_path, dpi=300)
+        print("Successfully saved plot at ", save_path)
+    else: 
+        plt.show()
+    
+    plt.close(fig)
+
 def plot_training_curve(mse_test, mse_val, batch_size, log=None, pos_axvline=None, save_path=None): 
     fig, ax = plt.subplots(figsize=(8, 6))
     alpha = 0.7
 
-    ax.plot(mse_test, label="Test", color='blue', alpha=alpha)
-    ax.plot(mse_val, label="Validation", color='red', alpha=alpha)
+    ax.plot(mse_test, label="Training Loss", color='blue', alpha=alpha)
+    ax.plot(mse_val, label="Validation Loss", color='red', alpha=alpha)
 
     ax.set_xlabel("Epoch")
     ax.set_ylabel("Loss")
@@ -579,17 +854,14 @@ def get_path(params):
     with open("config.json", "r") as f:
         config = json.load(f)
 
-    pde_type = config["pde_type"]
     model_type = config["model_type"]
-    wave_type = config["wave_type"]
     pde_formulation = config["pde_formulation"]
-    time_sampling_ratio = config["time_sampling_ratio"]
 
-    figure_folder_path = Path(f"figures/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")   
-    load_model_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}")
-    save_model_folder_path = Path(f"checkpoint/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
-    load_mse_folder_path = Path(f"data_mse/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}")
-    save_mse_folder_path = Path(f"data_mse/{pde_type}/{model_type}/{wave_type}/Nt_{params.Nt}_Nx_{params.Nx}/tsr_{time_sampling_ratio}/{pde_formulation}")
+    figure_folder_path = Path(f"figures/BonA_{params.BonA}/{model_type}/{pde_formulation}")   
+    load_model_folder_path = Path(f"checkpoint/BonA_{params.BonA}/{model_type}/")
+    save_model_folder_path = Path(f"checkpoint/BonA_{params.BonA}/{model_type}/{pde_formulation}")
+    load_mse_folder_path = Path(f"data_mse/BonA_{params.BonA}/{model_type}")
+    save_mse_folder_path = Path(f"data_mse/BonA_{params.BonA}/{model_type}/{pde_formulation}")
 
     folder_path = {} 
     folder_path["figure"] = figure_folder_path
@@ -602,3 +874,19 @@ def get_path(params):
 
 def create_path(path):
     path.mkdir(parents=True, exist_ok=True)
+
+def print_memory_usage():
+    process = psutil.Process(os.getpid())
+    cpu_mem = process.memory_info().rss / 1024**3
+
+    if torch.cuda.is_available():
+        gpu_mem_alloc = torch.cuda.memory_allocated() / 1024**3
+        gpu_mem_reserved = torch.cuda.memory_reserved() / 1024**3
+        
+        print(
+            f"CPU Memory: {cpu_mem:.3f} GB | "
+            f"GPU Allocated: {gpu_mem_alloc:.3f} GB | "
+            f"GPU Reserved: {gpu_mem_reserved:.3f} GB"
+        )
+    else:
+        print(f"CPU Memory: {cpu_mem:.3f} GB")

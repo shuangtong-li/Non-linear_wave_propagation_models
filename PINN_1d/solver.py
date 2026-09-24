@@ -1,20 +1,20 @@
 import torch
 import numpy as np
 import h5py
+import math
 
-from params import LinearHomo1D
 from plot_setting import PlotOptions
 from utils import *
 
 class WavePropagation1D:
-    def __init__(self, params: LinearHomo1D = LinearHomo1D()):
+    def __init__(self, params):
         self.params = params
         self.x_fd = np.linspace(0, params.dx*(params.Nx - 1), params.Nx)
         self.t_fd = np.linspace(0, params.dt*(params.Nt - 1), params.Nt)
         
         # load data
         with h5py.File(
-            f"data/1d_kWave_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}_local_{self.params.num_cycles}.mat", "r") as f:
+            f"data/1d_kWave_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt}_Nx_{self.params.Nx}_y2.mat", "r") as f:
             self.p_fd = np.array(f["sensor_data"]["p"]).T
             self.u_fd = np.array(f["sensor_data"]["ux"]).T
             self.rho_fd = np.array(f["sensor_data"]["rhox"]).T
@@ -29,9 +29,6 @@ class WavePropagation1D:
         self.p_scale = np.std(self.p_fd)
         self.u_scale = np.std(self.u_fd)
         self.rho_scale = np.std(self.rho_fd)
-        # self.p_scale = self.params.p0
-        # self.u_scale = self.params.rho0
-        # self.rho_scale = self.params.rho0
 
         print(f'source position: {self.params.x0}')
         print(f'detector position: {self.params.x_detector}')
@@ -45,357 +42,15 @@ class WavePropagation1D:
             if not attr.startswith("__") and not callable(getattr(self.params, attr)):
                 print(f"{attr}: {getattr(self.params, attr)}")
 
-    def load_mendousse_data(self):
-        filename = f"data/1d_mendousse_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt*2}_Nx_{self.params.Nx}.mat"
+    # def load_mendousse_data(self):
+    #     filename = f"data/1d_mendousse_BonA_{round(self.params.BonA)}_Nt_{self.params.Nt*2}_Nx_{self.params.Nx}.mat"
 
-        with h5py.File(filename, "r") as f:
-            p_mendousse = np.array(f["p_mendousse"])
-        p_mendousse = p_mendousse.T
+    #     with h5py.File(filename, "r") as f:
+    #         p_mendousse = np.array(f["p_mendousse"])
+    #     p_mendousse = p_mendousse.T
 
-        return p_mendousse.flatten()
+    #     return p_mendousse.flatten()
 
-    def objective_func_linear_homo(self, dudt, drhodt, div_p, div_u, p, rho): 
-        '''linear homogeneous case'''
-        r1 = dudt + (1.0/self.params.rho0) * div_p
-        r2 = drhodt + self.params.rho0 * div_u
-        r3 = p - self.params.c0**2 * rho 
-
-        return r1, r2, r3
-    
-    def objective_func_linear_heter(self, dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho): 
-        '''linear heterogeneous case'''
-        r1 = dudt + (1.0/self.params.rho0) * div_p
-        r2 = drhodt + self.params.rho0 * div_u + u*div_rho_0    # add u*div_rho_0
-        r3 = p - self.params.c0**2 * (rho + self.params.d * div_rho_0 - Lrho)
-
-        return r1, r2, r3
-    
-    def objective_func_nonlinear(self, dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho): 
-        '''nonlinear case'''
-        r1 = dudt + (1.0/self.params.rho0) * div_p
-        r2 = drhodt + (2*rho + self.params.rho0) * div_u + u*div_rho_0 
-        r3 = p - self.params.c0**2 * (rho + self.params.d*div_rho_0 + (self.params.BonA/2) * (rho**2)/self.params.rho0 - Lrho)
-
-        return r1, r2, r3
-    
-    def objective_func_linear_homo_u_p(self, dudt, dpdt, div_p, div_u): 
-        # rho = p / self.params.c0**2
-        # drhodt = dp_dt / self.params.c0**2
-
-        # r1 = dudt + (1.0/self.params.rho0) * div_p
-        # r2 = drhodt + self.params.rho0 * div_u
-        # r3 = p - self.params.c0**2 * rho 
-        # ---->
-        # r1 = dudt + (1.0/self.params.rho0) * div_p
-        # r2 = (1/self.params.c0**2) * dp_dt + self.params.rho0 * div_u
-
-        '''two equations case'''
-        r1 = dudt + (1.0/self.params.rho0) * div_p
-        r2 = (1/self.params.c0**2) * dpdt + self.params.rho0 * div_u
-
-        return r1, r2
-
-    def objective_nonlinear_homo_p(self, d2p_dt2, d2p_dx2, dpdt, dpdx, p, div_rho_0): 
-        d2p2_dt2 = 2 * dpdt**2 + 2 * p * d2p_dt2
-        beta = 1 + self.params.BonA/2
-        r = (
-            d2p_dx2 
-            - 1/(self.params.c0**2) * d2p_dt2 
-            # - 1/self.params.rho0 * div_rho_0 * dpdx 
-            + beta/(self.params.rho0 * self.params.c0**4) * d2p2_dt2
-        )
-        return r
-    
-    def compute_Lrho(self, rho, drhodt, batch_size):
-        # 1. Set up the 1D wavenumber grid
-        Nx = self.params.Nx
-        kx = 2 * np.pi * np.fft.fftfreq(Nx, d=self.params.dx)
-        
-        # Transfer K vector to torch device
-        K_tensor = torch.tensor(np.abs(kx), dtype=torch.float32, device=rho.device).reshape(-1, 1)
-        K_tensor[K_tensor == 0] = 1e-8  # Avoid zero division/powers
-
-        # Exponent parameters according to your k-Wave manual variables
-        y = self.params.y  
-        
-        # Power filters mapping spatial (-Laplacian) to wavenumber space
-        k_power_term1 = K_tensor ** (y - 2)
-        k_power_term2 = K_tensor ** (y - 1)
-        k_power_term1[0, 0] = 0.0
-        k_power_term2[0, 0] = 0.0
-
-        # 2. Reshape flat arrays back to 2D spatial grid: (Spatial_Nx, Batch_Time)
-        rho_grid = rho.view(Nx, batch_size)
-        drhodt_grid = drhodt.view(Nx, batch_size)
-
-        # 3. FFT across the spatial dimension (dim=0)
-        rho_fft = torch.fft.fft(rho_grid, dim=0)
-        drhodt_fft = torch.fft.fft(drhodt_grid, dim=0)
-
-        # 4. Apply K-space filters
-        # Because spatial operations and time derivatives commute:
-        # d/dt [ (-\nabla^2)^(y/2 - 1) * \rho ] = (-\nabla^2)^(y/2 - 1) * [ d\rho / dt ]
-        term1_fft = k_power_term1 * drhodt_fft
-        term2_fft = k_power_term2 * rho_fft
-
-        # 5. Inverse FFT back to spatial domain
-        spatial_term1 = torch.real(torch.fft.ifft(term1_fft, dim=0))
-        spatial_term2 = torch.real(torch.fft.ifft(term2_fft, dim=0))
-
-        # Construct complete L_rho operator on the grid
-        L_rho_grid = (self.params.tau * spatial_term1) + (self.params.eta * spatial_term2)
-
-        # 7. Flatten back to an identical 1D collection vector matching PINN calculations
-        return L_rho_grid.view(-1, 1)
-
-    def compute_div_rho_0(self, x_hat):
-        """
-        Compute d(rho_0)/dx at physical coordinates x.
-        """
-        rho_0 = self.rho_0(x_hat)
-
-        div_rho_0 = torch.autograd.grad(
-            rho_0,
-            x_hat,
-            grad_outputs=torch.ones_like(rho_0),
-            create_graph=True
-        )[0]
-
-        return div_rho_0
-
-    def compute_residuals_nonlinear_heter_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
-        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
-        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
-
-        dudt = self.u_scale / self.t_scale * du_dthat
-        drhodt = self.rho_scale / self.t_scale * drho_dthat
-        div_p = self.p_scale / self.x_scale * dp_dxhat
-        div_u = self.u_scale / self.x_scale * du_dxhat
-
-        div_rho_0 = self.compute_div_rho_0(x_hat)
-
-        p = p_hat * self.p_scale
-        rho = rho_hat * self.rho_scale
-        u = u_hat * self.u_scale
-        
-        Lrho = self.compute_Lrho(rho, drhodt, batch_size)
-
-        r1, r2, r3 = self.objective_func_nonlinear(dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho)
-
-        return r1, r2, r3
-    
-    def compute_residuals_nonlinear_homo_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
-        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
-        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
-
-        dudt = self.u_scale / self.t_scale * du_dthat
-        drhodt = self.rho_scale / self.t_scale * drho_dthat
-        div_p = self.p_scale / self.x_scale * dp_dxhat
-        div_u = self.u_scale / self.x_scale * du_dxhat
-
-        div_rho_0 = 0
-
-        p = p_hat * self.p_scale
-        rho = rho_hat * self.rho_scale
-        u = u_hat * self.u_scale
-        
-        # Lrho = self.compute_Lrho(rho, drhodt, batch_size)
-        Lrho = 0
-
-        r1, r2, r3 = self.objective_func_nonlinear(dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho)
-
-        return r1, r2, r3
-    
-    def compute_residuals_nonlinear_p_scaled(self, x_hat, t_hat, p_hat):
-        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-
-        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
-        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
-
-        dpdt = self.p_scale / self.t_scale * dp_dt_hat
-        dpdx = self.p_scale / self.x_scale * dp_dx_hat
-        d2p_dt2 = self.p_scale / (self.t_scale ** 2) * d2p_dt2_hat
-        d2p_dx2 = self.p_scale / (self.x_scale ** 2) * d2p_dx2_hat
-
-        div_rho_0 = 0
-
-        p = p_hat * self.p_scale
-
-        r = self.objective_nonlinear_homo_p(d2p_dt2, d2p_dx2, dpdt, dpdx, p, div_rho_0)
-
-        return r
-
-    def compute_residuals_linear_heter_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
-        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
-        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
-
-        dudt = self.u_scale / self.t_scale * du_dthat
-        drhodt = self.rho_scale / self.t_scale * drho_dthat
-        div_p = self.p_scale / self.x_scale * dp_dxhat
-        div_u = self.u_scale / self.x_scale * du_dxhat
-
-        div_rho_0 = 0 # for homogeneous cases
-
-        p = p_hat * self.p_scale
-        rho = rho_hat * self.rho_scale
-        u = u_hat * self.u_scale
-        
-        Lrho = self.compute_Lrho(rho, drhodt, batch_size)
-
-        r1, r2, r3 = self.objective_func_linear_heter(dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho)
-
-        return r1, r2, r3
-    
-    def compute_residuals_linear_homo_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
-        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
-        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
-
-        dudt = self.u_scale / self.t_scale * du_dthat
-        drhodt = self.rho_scale / self.t_scale * drho_dthat
-        div_p = self.p_scale / self.x_scale * dp_dxhat
-        div_u = self.u_scale / self.x_scale * du_dxhat
-
-        p = p_hat * self.p_scale
-        rho = rho_hat * self.rho_scale    
-
-        r1, r2, r3 = self.objective_func_linear_homo(dudt, drhodt, div_p, div_u, p, rho)
-
-        return r1, r2, r3
-    
-    def compute_residuals_linear_homo_u_p_scaled(self, x_hat, t_hat, u_hat, p_hat):
-        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        dp_dthat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
-
-        dudt = self.u_scale / self.t_scale * du_dthat
-        dpdt = self.p_scale / self.t_scale * dp_dthat
-        div_p = self.p_scale / self.x_scale * dp_dxhat
-        div_u = self.u_scale / self.x_scale * du_dxhat
-
-        r1, r2 = self.objective_func_linear_homo_u_p(dudt, dpdt, div_p, div_u)
-
-        return r1, r2
-
-    def compute_simplified_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
-        '''calculate the residual of the second-order single wave equation: 
-            d2p/dt2 - c0^2 * d2p/dx2 - c0^2 * dS_Mdt = 0'''
-        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-
-        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
-        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
-
-        x = x_hat * self.x_scale
-        t = t_hat * self.t_scale
-        dS_M_dt = self.dS_M_dt(x, t)
-
-        c_eff_sq = (self.params.c0**2) * (self.t_scale**2 / self.x_scale**2)
-        r = d2p_dt2_hat - c_eff_sq * d2p_dx2_hat - (self.params.c0**2) * dS_M_dt
-
-        return r
-    
-    def compute_simplified_nonlinear_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
-        '''calculate the residual of the second-order single wave equation: 
-            d2p/dx2 - (1/c0^2) * d2p/dt2 -  (1/rho0) * div_rho0 * dpdx  + beta/(rho0*c0^4) * d2p2/dt2 = 0'''
-        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
-        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-
-        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
-        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
-
-        c_eff_sq = (self.params.c0**2) * (self.t_scale**2 / self.x_scale**2)
-        beta = 1 + self.params.BonA/2
-
-        d2p2_dt2_hat = 2.0 * (dp_dt_hat**2 + p_hat * d2p_dt2_hat)
-
-        r = (
-            d2p_dt2_hat
-            - c_eff_sq * d2p_dx2_hat
-            # + c_eff_sq * (drho0_dx / rho0) * self.x_scale * dp_dx_hat
-            - (beta / (self.params.rho0 * self.params.c0**2)) * d2p2_dt2_hat
-        )
-        return r
-    
-    def compute_r1_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
-        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
-
-        dudt = self.u_scale / self.t_scale * du_dthat
-        div_p = self.p_scale / self.x_scale * dp_dxhat
-
-        return dudt + (1.0/self.params.rho0) * div_p
-    
-    def compute_r2_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
-        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
-        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
-        drho_dxhat = torch.autograd.grad(rho_hat, x_hat, torch.ones_like(rho_hat), create_graph=True)[0]
-
-        drhodt = self.rho_scale / self.t_scale * drho_dthat
-        div_u = self.u_scale / self.x_scale * du_dxhat
-        div_rho = self.rho_scale / self.x_scale * drho_dxhat
-
-        u = u_hat * self.u_scale
-        rho = rho_hat * self.rho_scale
-
-        x = x_hat * self.x_scale
-        t = t_hat * self.t_scale
-
-        SM_val = self.S_M(x, t)
-
-        return drhodt + (2*rho + self.params.rho0) * div_u + u*div_rho - SM_val
-
-    def compute_r3_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat): 
-        p = p_hat * self.p_scale
-        rho = rho_hat * self.rho_scale
-        return p - self.params.c0**2 * rho
-
-    def calculate_relative_error(self, x, t, u, p, rho): 
-        '''calculte the reisudals of the PDE system:
-            error_r1 = r1 / (|du/dt| + |(1/rho0) * div_p|)
-            error_r2 = r2 / (|drho/dt| + |(2*rho + rho0) * div_u| + |u * div_rho| - S_M
-            r3 = p - c0^2 * (rho + d * div_rho + (BonA/2)*(rho^2)/rho0 - L*rho)
-            L = tau * d/dt(-Delta)^(y/2-1) + eta * (-Delta)^((y+1)/2 - 1)
-        '''
-        dudt = torch.autograd.grad(u, t, torch.ones_like(u), create_graph=True)[0]
-        drhodt = torch.autograd.grad(rho, t, torch.ones_like(rho), create_graph=True)[0]
-
-        div_p  = torch.autograd.grad(p, x, torch.ones_like(p), create_graph=True)[0]
-        div_u   = torch.autograd.grad(u, x, torch.ones_like(u), create_graph=True)[0]
-        div_rho = torch.autograd.grad(rho, x, torch.ones_like(rho), create_graph=True)[0]
-
-        # x1 = x.squeeze(-1)
-        # u1 = u.squeeze(-1)
-
-        # if self.params.tau != 0.0 or self.params.eta != 0.0:
-        #     lap_frac_y1  = self._fractional_laplacian_1d(u1, x1, self.params.y/2 - 1)
-        #     lap_frac_y2 = self._fractional_laplacian_1d(u1, x1, (self.params.y+1)/2 - 1)
-        #     t1 = t.squeeze(-1)
-        #     L1 = (self.params.tau * torch.autograd.grad(lap_frac_y1, t1, torch.ones_like(lap_frac_y1), create_graph=True)[0] 
-        #           + self.params.eta * lap_frac_y2) # need to be fix
-        #     L = L1.view(-1, 1)
-        # else:
-        #     L = torch.zeros_like(u)
-
-        # SF_val = self.S_F(x, t)
-        # SM_val = self.S_M(x, t)
-
-        r1 = dudt + (1.0/self.params.rho0) * div_p
-        r2 = drhodt + (2*rho + self.params.rho0) * div_u + u*div_rho
-        # r3 = p - self.params.c0**2 * (rho + self.params.d*div_rho + (self.params.BonA/2) * (rho**2)/self.params.rho0 - L*rho)
-        r3 = p - self.params.c0**2 * rho  # linear case
-
-        return r1, r2, r3
-    
     def scale(self, x=None, t=None, u=None, p=None, rho=None):
         '''scale x, t, u, p, rho to x_hat, t_hat, u_hat, p_hat, rho_hat'''
         x_hat = x / self.x_scale if x is not None else None
@@ -419,31 +74,453 @@ class WavePropagation1D:
 
     def S_M(self, x, t):
         '''source term S_M in masss conservation. '''
-        mask = (x == self.params.x0).float()
-        return mask * 2 / (self.params.c0 * self.params.dx) * self.params.p0 * torch.sin(2 * np.pi * self.params.source_freq * t) 
+        x0 = torch.as_tensor(self.params.x0, device=x.device, dtype=x.dtype)
+        mask = torch.isclose(x, x0, atol=self.params.dx / 2, rtol=0.0)
+        if not mask.any():
+            return torch.zeros_like(t)
+        G = torch.exp(-((t - self.params.tc) / (math.sqrt(2.0) * self.params.sigma_t))**2)
+        return mask * 2 / (self.params.c0 * self.params.dx) * self.params.p0 * torch.sin(2 * np.pi * self.params.source_freq * t) * G
     
     def dS_M_dt(self, x, t):
-        '''time derivative of the source term S_M in masss conservation. '''
-        mask = (x == self.params.x0).float()
-        return mask * 2 / (self.params.c0 * self.params.dx) * self.params.p0 * (2 * np.pi * self.params.source_freq) * torch.cos(2 * np.pi * self.params.source_freq * t)
+        '''Time derivative of the source term S_M in mass conservation.'''
+        x0 = torch.as_tensor(self.params.x0, device=x.device, dtype=x.dtype)
+        mask = torch.isclose(x, x0, atol=self.params.dx / 2, rtol=0.0)
+        if not mask.any():
+            return torch.zeros_like(t)
 
-    def pressure_source(self, x, t): 
-        '''pressure source at the source point. '''
-        mask = (x == self.params.x0).float()        
-        return mask * self.params.p0 * torch.sin(2 * np.pi * self.params.source_freq * t)
+        t_source = t[mask]
+        omega = 2.0 * torch.pi * self.params.source_freq
+
+        G = torch.exp(-((t_source - self.params.tc) / (math.sqrt(2.0) * self.params.sigma_t)) ** 2)
+        dG_dt = -((t_source - self.params.tc) / self.params.sigma_t ** 2) * G
+
+        A = (2.0 / (self.params.c0 * self.params.dx) * self.params.p0)
+
+        dS_dt_source = A * (omega * torch.cos(omega * t_source) * G + torch.sin(omega * t_source) * dG_dt)
+
+        dS_dt = torch.zeros_like(t)
+        dS_dt[mask] = dS_dt_source
+
+        return dS_dt
+
+    def pressure_source(self, t): 
+        '''Pressure source at the source point.'''
+        G = torch.exp(-((t - self.params.tc) / (math.sqrt(2.0) * self.params.sigma_t))**2)
+        return (self.params.p0 * torch.sin(2.0 * torch.pi * self.params.source_freq * t) * G)
+
+    def compute_Lrho(self, drhodt):
+        '''compute L(rho) = tau * d/dt(rho) when y=2'''
+        return self.params.tau * drhodt
+
+
+    def objective_coupled_linear_homo(self, dudt, drhodt, div_p, div_u, p, rho, S_M): 
+        '''linear homogeneous case'''
+        r1 = dudt + (1.0/self.params.rho0) * div_p
+        r2 = drhodt + self.params.rho0 * div_u - S_M
+        r3 = p - self.params.c0**2 * rho 
+
+        return r1, r2, r3
     
-    def _fractional_laplacian_1d(self, f, x, s):
-        N = x.shape[0]
-        dx = (x[1] - x[0]).item()
+    def objective_coupled_nonlinear_homo(self, dudt, drhodt, div_p, div_u, p, rho, Lrho, S_M): 
+        '''nonlinear case'''
+        r1 = dudt + (1.0/self.params.rho0) * div_p
+        r2 = drhodt + (2*rho + self.params.rho0) * div_u - S_M
+        r3 = p - self.params.c0**2 * (rho + (self.params.BonA/2) * (rho**2)/self.params.rho0 - Lrho)
+
+        return r1, r2, r3
+
+    def objective_reduced_linear_homo(self, d2p_dt2, d2p_dx2, dS_M_dt): 
+        '''d2p/dt2 - c0^2 * d2p/dx2 - c0^2 * dS_Mdt = 0'''
+        return d2p_dt2 - self.params.c0**2 * d2p_dx2 - self.params.c0**2 * dS_M_dt
+
+    def objective_reduced_nonlinear_homo(self, d3p_dx2dt, d2p_dt2, d2p_dx2, dpdt, p, dS_M_dt): 
+        d2p2_dt2 = 2 * dpdt**2 + 2 * p * d2p_dt2
+        r = (
+            1/(self.params.c0**2) * d2p_dt2
+            - d2p_dx2
+            - self.params.tau * d3p_dx2dt 
+            - (self.params.beta/(self.params.rho0 * self.params.c0**4)) * d2p2_dt2
+            - dS_M_dt
+        )
+        return r
+
+    def compute_residuals_linear_homo(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
+        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+
+        dudt = self.u_scale / self.t_scale * du_dthat
+        drhodt = self.rho_scale / self.t_scale * drho_dthat
+        div_p = self.p_scale / self.x_scale * dp_dxhat
+        div_u = self.u_scale / self.x_scale * du_dxhat
+
+        p = p_hat * self.p_scale
+        rho = rho_hat * self.rho_scale    
+
+        x = x_hat * self.x_scale
+        t = t_hat * self.t_scale
+        S_M = self.S_M(x,t)
+
+        r1, r2, r3 = self.objective_coupled_linear_homo(dudt=dudt, drhodt=drhodt, div_p=div_p, div_u=div_u, p=p, rho=rho, S_M=S_M)
+
+        return r1, r2, r3
+
+    def compute_residuals_nonlinear_homo(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
+        du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+        drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+        dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+
+        dudt = self.u_scale / self.t_scale * du_dthat
+        drhodt = self.rho_scale / self.t_scale * drho_dthat
+        div_p = self.p_scale / self.x_scale * dp_dxhat
+        div_u = self.u_scale / self.x_scale * du_dxhat
+
+        p = p_hat * self.p_scale
+        rho = rho_hat * self.rho_scale
         
-        f_hat = torch.fft.fft(f)
-        k = 2 * torch.pi * torch.fft.fftfreq(N, dx)
-        factor = torch.abs(k)**(2*s)
-        f_hat_frac = factor * f_hat
+        Lrho = self.compute_Lrho(drhodt)
+
+        x = x_hat * self.x_scale
+        t = t_hat * self.t_scale
+        S_M = self.S_M(x,t)
+
+        r1, r2, r3 = self.objective_coupled_nonlinear_homo(dudt=dudt, drhodt=drhodt, div_p=div_p, div_u=div_u, p=p, rho=rho, Lrho=Lrho, S_M=S_M)
+
+        return r1, r2, r3
+
+    def compute_linear_second_order_residuals(self, x_hat, t_hat, p_hat):
+        '''d2p/dt2 - c0^2 * d2p/dx2 - c0^2 * dS_Mdt = 0'''
+        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+
+        d2p_dt2 = (self.p_scale / self.t_scale**2) * d2p_dt2_hat
+        d2p_dx2 = (self.p_scale / self.x_scale**2) * d2p_dx2_hat
+
+        x = x_hat * self.x_scale
+        t = t_hat * self.t_scale
+        dS_M_dt = self.dS_M_dt(x, t)
+
+        r = self.objective_reduced_linear_homo(d2p_dt2=d2p_dt2, d2p_dx2=d2p_dx2, dS_M_dt=dS_M_dt)
+
+        return r
+
+    def compute_nonlinear_second_order_residuals(self, x_hat, t_hat, p_hat):
+        '''d2p/dt2 - c0^2 * d2p/dx2 - c0^2 * dS_Mdt = 0'''
+        dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+        dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+        d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+        d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+
+        d3p_dx2dt_hat = torch.autograd.grad(d2p_dx2_hat, t_hat,torch.ones_like(d2p_dx2_hat),create_graph=True)[0]
+
+        dpdt = (self.p_scale / self.t_scale) * dp_dt_hat
+        d2p_dt2 = (self.p_scale / self.t_scale**2) * d2p_dt2_hat
+        d2p_dx2 = (self.p_scale / self.x_scale**2) * d2p_dx2_hat
+        d3p_dx2dt = self.p_scale / (self.x_scale ** 2 * self.t_scale) * d3p_dx2dt_hat
+
+        p = p_hat * self.p_scale
+
+        x = x_hat * self.x_scale
+        t = t_hat * self.t_scale
+        dS_M_dt = self.dS_M_dt(x, t)
+
+        r = self.objective_reduced_nonlinear_homo(d3p_dx2dt=d3p_dx2dt, d2p_dt2=d2p_dt2, d2p_dx2=d2p_dx2, dpdt=dpdt, p=p, dS_M_dt=dS_M_dt)
+
+        return r
         
-        f_frac = torch.real(torch.fft.ifft(f_hat_frac))
+    # def objective_func_linear_homo_scaled(self, dudt_hat, drhodt_hat, div_p_hat, div_u_hat, p_hat, rho_hat): 
+    #     '''linear homogeneous case
+    #         dp/dt = (p_scale / t_scale) * dp/dt_hat
+    #         dp/dx = (p_scale / x_scale) * dp/dx_hat
+    #         d2p/dt2 = (p_scale / t_scale^2) * d2p/dt2_hat
+    #         d2p/dx2 = (p_scale / x_scale^2) * d2p/dx2_hat
+    #         '''
+    #     r1_hat = dudt_hat + (1.0/self.params.rho0) * (self.t_scale / self.x_scale) * (self.p_scale / self.u_scale) * div_p_hat
+    #     r2_hat = drhodt_hat + self.params.rho0 * (self.t_scale / self.x_scale) * (self.u_scale / self.rho_scale) * div_u_hat
+    #     r3_hat = p_hat - self.params.c0**2 * (self.rho_scale / self.p_scale) * rho_hat 
+
+    #     return r1_hat, r2_hat, r3_hat
+    
+    # def objective_func_linear_heter(self, dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho): 
+    #     '''linear heterogeneous case'''
+    #     r1 = dudt + (1.0/self.params.rho0) * div_p
+    #     r2 = drhodt + self.params.rho0 * div_u + u*div_rho_0    # add u*div_rho_0
+    #     r3 = p - self.params.c0**2 * (rho + self.params.d * div_rho_0 - Lrho)
+
+    #     return r1, r2, r3
+
+    # def objective_func_nonlinear_heter(self, dudt, drhodt, div_p, div_u, p, rho, u, div_rho_0, Lrho): 
+    #     '''nonlinear case'''
+    #     r1 = dudt + (1.0/self.params.rho0) * div_p
+    #     r2 = drhodt + (2*rho + self.params.rho0) * div_u + u*div_rho_0 
+    #     r3 = p - self.params.c0**2 * (rho + self.params.d*div_rho_0 + (self.params.BonA/2) * (rho**2)/self.params.rho0 - Lrho)
+
+    #     return r1, r2, r3
+
+    # def objective_nonlinear_heter_p(self, d3p_dx2dt, d2p_dt2, d2p_dx2, dpdt, dpdx, p, div_rho_0): 
+    #     d2p2_dt2 = 2 * dpdt**2 + 2 * p * d2p_dt2
+    #     r = (
+    #         1/(self.params.c0**2) * d2p_dt2
+    #         - d2p_dx2
+    #         - self.params.tau * d3p_dx2dt 
+    #         + 1/self.params.rho0 * div_rho_0 * dpdx 
+    #         - self.params.beta/(self.params.rho0 * self.params.c0**4) * d2p2_dt2
+    #     )
+    #     return r
+
+    # def compute_div_rho_0(self, x_hat):
+    #     """
+    #     Compute d(rho_0)/dx at physical coordinates x.
+    #     """
+    #     rho_0 = self.rho_0(x_hat)
+
+    #     div_rho_0 = torch.autograd.grad(
+    #         rho_0,
+    #         x_hat,
+    #         grad_outputs=torch.ones_like(rho_0),
+    #         create_graph=True
+    #     )[0]
+
+    #     return div_rho_0
+
+    # def compute_residuals_linear_homo_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
+    #     du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+    #     drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+    #     dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0] 
+
+    #     r1_hat, r2_hat, r3_hat = self.objective_func_linear_homo_scaled(dudt_hat=dudt_hat, drhodt_hat=drhodt_hat, div_p_hat=dp_dxhat, div_u_hat=du_dxhat, p_hat=p_hat, rho_hat=rho_hat)
+
+    #     return r1_hat, r2_hat, r3_hat
         
-        return f_frac
+    # def compute_residuals_linear_heter(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
+    #     du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+    #     drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+    #     dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+        
+    #     dudt = self.u_scale / self.t_scale * du_dthat
+    #     drhodt = self.rho_scale / self.t_scale * drho_dthat
+    #     div_p = self.p_scale / self.x_scale * dp_dxhat
+    #     div_u = self.u_scale / self.x_scale * du_dxhat
+
+    #     div_rho_0 = 0 # for homogeneous cases
+
+    #     p = p_hat * self.p_scale
+    #     rho = rho_hat * self.rho_scale
+    #     u = u_hat * self.u_scale
+        
+    #     r1, r2, r3 = self.objective_func_linear_heter(dudt=dudt, drhodt=drhodt, div_p=div_p, div_u=div_u, p=p, rho=rho, u=u, div_rho_0=div_rho_0, Lrho=Lrho)
+
+    #     return r1, r2, r3
+
+    # def compute_residuals_nonlinear_heter(self, x_hat, t_hat, u_hat, p_hat, rho_hat, batch_size):
+    #     du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+    #     drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+    #     dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+
+    #     dudt = self.u_scale / self.t_scale * du_dthat
+    #     drhodt = self.rho_scale / self.t_scale * drho_dthat
+    #     div_p = self.p_scale / self.x_scale * dp_dxhat
+    #     div_u = self.u_scale / self.x_scale * du_dxhat
+
+    #     div_rho_0 = self.compute_div_rho_0(x_hat)
+
+    #     p = p_hat * self.p_scale
+    #     rho = rho_hat * self.rho_scale
+    #     u = u_hat * self.u_scale
+        
+    #     Lrho = self.compute_Lrho(drhodt)
+
+    #     r1, r2, r3 = self.objective_func_nonlinear_heter(dudt=dudt, drhodt=drhodt, div_p=div_p, div_u=div_u, p=p, rho=rho, u=u, div_rho_0=div_rho_0, Lrho=Lrho)
+
+    #     return r1, r2, r3
+
+    # def compute_linear_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
+    #     '''calculate the residual of the second-order single wave equation: 
+    #         d2p/dt2 - c0^2 * d2p/dx2 - c0^2 * dS_Mdt = 0
+
+    #         d2p/dt2 = (p_scale / t_scale^2) * d2p/dt2_hat
+    #         d2p/dx2 = (p_scale / x_scale^2) * d2p/dx2_hat
+    #         dS_Mdt = (1.0 / t_scale) * dS_Mdt_hat (not used in the following)
+            
+    #         =>  d2p/dt2_hat - (t_scale^2 / x_scale^2) * c0^2 * d2p/dx2_hat - (t_scale^2) c0^2 * dS_Mdt = 0
+    #         '''
+    #     dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+    #     d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+    #     d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+
+    #     x = x_hat * self.x_scale
+    #     t = t_hat * self.t_scale
+    #     dS_M_dt = self.dS_M_dt(x, t)
+
+    #     coeff_1 = (self.params.c0**2) * (self.t_scale**2 / self.x_scale**2)
+    #     coeff_2 = (self.params.c0**2) * (self.t_scale**2)
+    #     r_hat = d2p_dt2_hat - coeff_1 * d2p_dx2_hat - coeff_2 * dS_M_dt
+
+    #     return r_hat
+    
+    # def compute_nonlinear_second_order_residuals_scaled(self, x_hat, t_hat, p_hat):
+    #     '''calculate the residual of the second-order nonlinear heterogeneous wave equation:
+    #         (1/c0^2) * d2p/dt2 - d2p/dx2 - tau * d3p/(dx2 dt) + (1/rho0) * (drho0/dx) * dp/dx (=0 in homogeneous case) = beta/(rho0*c0^4) * d2(p^2)/dt2
+            
+    #         d2p/dt2 = (p_scale / t_scale^2) * d2p/dt2_hat
+    #         d2p/dx2 = (p_scale / x_scale^2) * d2p/dx2_hat
+    #         d3p/(dx2 dt) = (p_scale / (x_scale^2 * t_scale)) * d3p/(dx2 dt)_hat 
+    #         d2(p^2)/dt2 = (p_scale^2 / t_scale^2) * d2(p^2)/dt2_hat
+    #         =>
+    #         (1/c0^2) * d2p/dt2_hat
+    #         - (t_scale**2 / x_scale**2) * d2p/dx2_hat
+    #         - (t_scale / x_scale**2) * tau * d3p/(dx2 dt)_hat 
+    #         + (t_scale**2 / x_scale**2) * (1/rho0) * drho0/dx_hat * dp/dx_hat (not used in homogeneous case)
+    #         = beta/(rho0*c0^4) * d2(p^2)/dt2_hat
+    #     '''
+    #     dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+    #     d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+    #     d3p_dx2dt_hat = torch.autograd.grad(d2p_dx2_hat, t_hat,torch.ones_like(d2p_dx2_hat),create_graph=True)[0]
+    #     d2p2_dt2_hat = 2.0 * (dp_dt_hat**2+ p_hat * d2p_dt2_hat)
+
+    #     r_hat = (
+    #         (1.0 / self.params.c0**2) * d2p_dt2_hat
+    #         - (self.t_scale**2 / self.x_scale**2) * self.p_scale * d2p_dx2_hat
+    #         - (self.t_scale / self.x_scale**2) * self.p_scale * self.params.tau * d3p_dx2dt_hat
+    #         # + (self.t_scale**2/ self.x_scale) * (1.0 / self.params.rho0) * self.p_scale * drho0_dx * dp_dx_hat
+    #         - self.p_scale * (self.params.beta / (self.params.rho0 * self.params.c0**4)) * d2p2_dt2_hat
+    #     )
+    #     return r_hat
+
+    # def objective_func_linear_homo_u_p(self, dudt, dpdt, div_p, div_u): 
+    #     # rho = p / self.params.c0**2
+    #     # drhodt = dp_dt / self.params.c0**2
+
+    #     # r1 = dudt + (1.0/self.params.rho0) * div_p
+    #     # r2 = drhodt + self.params.rho0 * div_u
+    #     # r3 = p - self.params.c0**2 * rho 
+    #     # ---->
+    #     # r1 = dudt + (1.0/self.params.rho0) * div_p
+    #     # r2 = (1/self.params.c0**2) * dp_dt + self.params.rho0 * div_u
+
+    #     '''two equations case'''
+    #     r1 = dudt + (1.0/self.params.rho0) * div_p
+    #     r2 = (1/self.params.c0**2) * dpdt + self.params.rho0 * div_u
+
+    #     return r1, r2
+
+    # def compute_residuals_nonlinear_p_scaled(self, x_hat, t_hat, p_hat):
+    #     dp_dt_hat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     dp_dx_hat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+    #     d2p_dt2_hat = torch.autograd.grad(dp_dt_hat, t_hat, torch.ones_like(dp_dt_hat), create_graph=True)[0]
+    #     d2p_dx2_hat = torch.autograd.grad(dp_dx_hat, x_hat, torch.ones_like(dp_dx_hat), create_graph=True)[0]
+    #     d3p_dx2dt_hat = torch.autograd.grad(d2p_dx2_hat, t_hat, torch.ones_like(d2p_dx2_hat), create_graph=True)[0]
+        
+    #     dpdt = self.p_scale / self.t_scale * dp_dt_hat
+    #     dpdx = self.p_scale / self.x_scale * dp_dx_hat
+    #     d2p_dt2 = self.p_scale / (self.t_scale ** 2) * d2p_dt2_hat
+    #     d2p_dx2 = self.p_scale / (self.x_scale ** 2) * d2p_dx2_hat
+    #     d3p_dx2dt = self.p_scale / (self.x_scale ** 2 * self.t_scale) * d3p_dx2dt_hat
+
+    #     p = p_hat * self.p_scale
+
+    #     r = self.objective_nonlinear_homo_p(d3p_dx2dt=d3p_dx2dt, d2p_dt2=d2p_dt2, d2p_dx2=d2p_dx2, dpdt=dpdt, dpdx=dpdx, p=p)
+
+    #     return r
+
+    # def compute_residuals_linear_homo_u_p_scaled(self, x_hat, t_hat, u_hat, p_hat):
+    #     du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+    #     dp_dthat = torch.autograd.grad(p_hat, t_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+    #     du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+
+    #     dudt = self.u_scale / self.t_scale * du_dthat
+    #     dpdt = self.p_scale / self.t_scale * dp_dthat
+    #     div_p = self.p_scale / self.x_scale * dp_dxhat
+    #     div_u = self.u_scale / self.x_scale * du_dxhat
+
+    #     r1, r2 = self.objective_func_linear_homo_u_p(dudt, dpdt, div_p, div_u)
+
+    #     return r1, r2
+    
+    # def compute_r1_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
+    #     du_dthat = torch.autograd.grad(u_hat, t_hat, torch.ones_like(u_hat), create_graph=True)[0]
+    #     dp_dxhat = torch.autograd.grad(p_hat, x_hat, torch.ones_like(p_hat), create_graph=True)[0]
+
+    #     dudt = self.u_scale / self.t_scale * du_dthat
+    #     div_p = self.p_scale / self.x_scale * dp_dxhat
+
+    #     return dudt + (1.0/self.params.rho0) * div_p
+    
+    # def compute_r2_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat):
+    #     drho_dthat = torch.autograd.grad(rho_hat, t_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+    #     du_dxhat = torch.autograd.grad(u_hat, x_hat, torch.ones_like(u_hat), create_graph=True)[0]
+    #     drho_dxhat = torch.autograd.grad(rho_hat, x_hat, torch.ones_like(rho_hat), create_graph=True)[0]
+
+    #     drhodt = self.rho_scale / self.t_scale * drho_dthat
+    #     div_u = self.u_scale / self.x_scale * du_dxhat
+    #     div_rho = self.rho_scale / self.x_scale * drho_dxhat
+
+    #     u = u_hat * self.u_scale
+    #     rho = rho_hat * self.rho_scale
+
+    #     x = x_hat * self.x_scale
+    #     t = t_hat * self.t_scale
+
+    #     SM_val = self.S_M(x, t)
+
+    #     return drhodt + (2*rho + self.params.rho0) * div_u + u*div_rho - SM_val
+
+    # def compute_r3_scaled(self, x_hat, t_hat, u_hat, p_hat, rho_hat): 
+    #     p = p_hat * self.p_scale
+    #     rho = rho_hat * self.rho_scale
+    #     return p - self.params.c0**2 * rho
+
+    # def calculate_relative_error(self, x, t, u, p, rho): 
+    #     '''calculte the reisudals of the PDE system:
+    #         error_r1 = r1 / (|du/dt| + |(1/rho0) * div_p|)
+    #         error_r2 = r2 / (|drho/dt| + |(2*rho + rho0) * div_u| + |u * div_rho| - S_M
+    #         r3 = p - c0^2 * (rho + d * div_rho + (BonA/2)*(rho^2)/rho0 - L*rho)
+    #         L = tau * d/dt(-Delta)^(y/2-1) + eta * (-Delta)^((y+1)/2 - 1)
+    #     '''
+    #     dudt = torch.autograd.grad(u, t, torch.ones_like(u), create_graph=True)[0]
+    #     drhodt = torch.autograd.grad(rho, t, torch.ones_like(rho), create_graph=True)[0]
+
+    #     div_p  = torch.autograd.grad(p, x, torch.ones_like(p), create_graph=True)[0]
+    #     div_u   = torch.autograd.grad(u, x, torch.ones_like(u), create_graph=True)[0]
+    #     div_rho = torch.autograd.grad(rho, x, torch.ones_like(rho), create_graph=True)[0]
+
+    #     # x1 = x.squeeze(-1)
+    #     # u1 = u.squeeze(-1)
+
+    #     # if self.params.tau != 0.0 or self.params.eta != 0.0:
+    #     #     lap_frac_y1  = self._fractional_laplacian_1d(u1, x1, self.params.y/2 - 1)
+    #     #     lap_frac_y2 = self._fractional_laplacian_1d(u1, x1, (self.params.y+1)/2 - 1)
+    #     #     t1 = t.squeeze(-1)
+    #     #     L1 = (self.params.tau * torch.autograd.grad(lap_frac_y1, t1, torch.ones_like(lap_frac_y1), create_graph=True)[0] 
+    #     #           + self.params.eta * lap_frac_y2) # need to be fix
+    #     #     L = L1.view(-1, 1)
+    #     # else:
+    #     #     L = torch.zeros_like(u)
+
+    #     # SF_val = self.S_F(x, t)
+    #     # SM_val = self.S_M(x, t)
+
+    #     r1 = dudt + (1.0/self.params.rho0) * div_p
+    #     r2 = drhodt + (2*rho + self.params.rho0) * div_u + u*div_rho
+    #     # r3 = p - self.params.c0**2 * (rho + self.params.d*div_rho + (self.params.BonA/2) * (rho**2)/self.params.rho0 - L*rho)
+    #     r3 = p - self.params.c0**2 * rho  # linear case
+
+    #     return r1, r2, r3
 
     def sample_batch(self, N, device, time_sampling_ratio=0.5):
         ix = np.random.randint(0, self.params.Nx, N)
@@ -464,16 +541,16 @@ class WavePropagation1D:
         Y = torch.tensor(np.stack([u_hat, rho_hat, p_hat], axis=1), dtype=torch.float32, device=device)
         return X, Y
     
-    def compute_amplitude(self, pressure):
-        signal = pressure.flatten()
+    # def compute_amplitude(self, pressure):
+    #     signal = pressure.flatten()
 
-        N = pressure.shape[0]
+    #     N = pressure.shape[0]
 
-        fft_vals = torch.fft.rfft(signal)
-        f = torch.fft.rfftfreq(N, self.params.dt)
-        amplitude = 2.0 / N * torch.abs(fft_vals)
+    #     fft_vals = torch.fft.rfft(signal)
+    #     f = torch.fft.rfftfreq(N, self.params.dt)
+    #     amplitude = 2.0 / N * torch.abs(fft_vals)
 
-        return f.cpu().numpy(), amplitude.cpu().numpy()
+    #     return f.cpu().numpy(), amplitude.cpu().numpy()
 
     def compute_mendousse_amplitude(self):
         self.mendousse_f_index, self.mendousse_f_value = self.compute_amplitude(torch.tensor(self.p_mendousse))
@@ -572,6 +649,30 @@ class WavePropagation1D:
        
         plot_2d_p(t_fd=self.t_fd, p_pred_t=p_pred_t, p_kwave=p_kwave, i=step, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_sampling_min, t_sampling_max=t_sampling_max, check_x_point=check_x_point, save_path=save_path)
     
+    def plot_pinn_result_no_data(self, pinn, step, t_sampling_min=None, t_sampling_max=None, check_x_point=None, save_path=None):
+        '''x coordinate is fixed'''
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if check_x_point is None:
+            check_x_point = self.params.detector_pos
+            check_x = self.params.x_detector
+        else:
+            check_x = (check_x_point-1) * self.params.dx
+
+        t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
+        x_plot = torch.full_like(t_plot, check_x, device=device)
+
+        x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
+        xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
+
+        with torch.no_grad():
+            pred_plot_hat = pinn(xt_plot_hat)
+            u_pred_t_hat = pred_plot_hat[:, 0].cpu().numpy()
+            p_pred_t_hat = pred_plot_hat[:, 2].cpu().numpy()
+
+            p_pred_t = p_pred_t_hat * self.p_scale
+                   
+        plot_2d_p_no_data(t_fd=self.t_fd, p_pred_t=p_pred_t, i=step, t_sampling_min=t_sampling_min, t_sampling_max=t_sampling_max, check_x_point=check_x_point, save_path=save_path)
+    
     def plot_pinn_result_against_kwave_local_fixed_t(self, pinn, step, check_t_point=None, save_path=None):
         '''t coordinate is fixed'''
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -644,7 +745,7 @@ class WavePropagation1D:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         t_plot = torch.tensor(self.t_fd, dtype=torch.float32, device=device).unsqueeze(1)
-        x_plot = torch.full_like(t_plot, check_x_point * self.params.dx, device=device)
+        x_plot = torch.full_like(t_plot, (check_x_point-1) * self.params.dx, device=device)
 
         x_plot_hat, t_plot_hat, _, _, _ = self.scale(x=x_plot, t=t_plot)
         xt_plot_hat = torch.cat([x_plot_hat, t_plot_hat], dim=1)
@@ -659,7 +760,7 @@ class WavePropagation1D:
     def plot_pinn_result_at_fixed_x_against_exact_solution(self, pinn, step, check_x_point=1510, check_t_point=20000, plot_options=PlotOptions(), save=False, save_path=None): 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-        t_max = check_t_point * self.params.dt
+        t_max = self.params.t_end
         num_points = 2 * check_t_point
 
         t_plot = torch.linspace(0, t_max, num_points, device=device).unsqueeze(1)

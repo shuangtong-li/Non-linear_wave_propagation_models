@@ -5,11 +5,10 @@ import matplotlib.pyplot as plt
 
 from .model import *
 from .solver import WavePropagation1D
-from params import LinearHomo1D
 from lambda_values import LambdaOptions
 
 class PINNTrainer(): 
-    def __init__(self, params: LinearHomo1D = LinearHomo1D()):
+    def __init__(self, params):
         self.params = params
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         print("Using device:", self.device)
@@ -17,44 +16,44 @@ class PINNTrainer():
             print("GPU:", torch.cuda.get_device_name(0))
         self.solver = WavePropagation1D(params)
 
-    def get_pinn(self, model='FFE', lr=1e-3, scale=10.0):
+    def get_pinn(self, model='FFE', lr=1e-3, in_dim=2, n_freq=64, hidden=128, layers=4, scale=10.0):
         if model == 'FFE': 
-            return self.get_pinn_FFE(lr=lr, scale=scale)
+            return self.get_pinn_FFE(lr=lr, in_dim=in_dim, n_freq=n_freq, hidden=hidden, layers=layers, scale=scale)
         elif model == 'SIREN': 
-            return self.get_pinn_SIREN(lr=lr)
+            return self.get_pinn_SIREN(lr=lr, in_dim=in_dim, hidden=hidden, layers=layers)
         elif model == 'FCN': 
-            return self.get_pinn_FCN()
+            return self.get_pinn_FCN(lr=lr, in_dim=in_dim, hidden=hidden, layers=layers)
         # elif model == 'FFE_coupled': 
         #     return self.get_pinn_FFE_coupled(lr=lr, scale=scale)
         else: 
             raise ValueError(f"Model {model} not supported. Choose from 'FFE', 'SIREN', or 'FCN'.")
 
-    def get_pinn_FFE(self, lr, scale=10.0): 
+    def get_pinn_FFE(self, lr, in_dim=2, n_freq=64, hidden=128, layers=4, scale=10.0): 
         '''initialise PINN with Fourier feature encoding.'''
-        pinn = FourierPINN(in_dim=2, n_freq=64, hidden=128, layers=4, scale=scale).to(self.device)
+        pinn = FourierPINN(in_dim=in_dim, n_freq=n_freq, hidden=hidden, layers=layers, scale=scale).to(self.device)
         optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
     
-    def get_pinn_FCN(self, lr): 
+    def get_pinn_FCN(self, lr, in_dim=2, hidden=128, layers=4): 
         '''initialise stardard PINN without Fourier feature encoding.'''
-        pinn = StandardPINN(in_dim=2, hidden=128, layers=4).to(self.device)
+        pinn = StandardPINN(in_dim=in_dim, hidden=hidden, layers=layers).to(self.device)
         optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
     
-    def get_pinn_SIREN(self, lr): 
+    def get_pinn_SIREN(self, lr, in_dim=2, hidden=128, layers=4): 
         '''initialise PINN with sine activation function (SIREN).'''
-        pinn = SIRENPINN(in_dim=2, hidden=128, layers=4).to(self.device)
+        pinn = SIRENPINN(in_dim=in_dim, hidden=hidden, layers=layers).to(self.device)
         optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
 
-    def get_pinn_FFE_coupled(self, lr, scale=10.0):
+    def get_pinn_FFE_coupled(self, lr, in_dim=2, n_freq=64, hidden=128, layers=4, scale=10.0):
         '''initialise PINN with Fourier feature encoding and coupled output heads.'''
-        pinn = FourierPINN_coupled(in_dim=2, n_freq=64, hidden=128, layers=4, scale=scale).to(self.device)
+        pinn = FourierPINN_coupled(in_dim=in_dim, n_freq=n_freq, hidden=hidden, layers=layers, scale=scale).to(self.device)
         optimiser = torch.optim.Adam(pinn.parameters(), lr=lr, amsgrad=True)
         return pinn, optimiser
 
     def load_pinn(self, load_path=None, model='FFE', lr=1e-3):
-        if load_path and lr: 
+        if load_path: 
             checkpoint = torch.load(load_path, map_location=self.device, weights_only=True)
         else: 
             raise ValueError("load_path and lr must not be None.")
@@ -74,10 +73,11 @@ class PINNTrainer():
         )
         optimiser.load_state_dict(checkpoint['optimizer_state_dict'])
         i = checkpoint['step']
+        accumulated_time = checkpoint['accumulated_time']
 
         print(f"Loading checkpoint from step {i} with model {model} successfully!")
 
-        return pinn, optimiser, i
+        return pinn, optimiser, i, accumulated_time
     
     def load_residuals(self, load_path=None):
         if load_path is not None: 
@@ -202,6 +202,77 @@ class PINNTrainer():
             mse_r_history,
         )
 
+    def load_PDE_second_order_loss(self, load_path=None):
+        if load_path is not None: 
+            loss_checkpoint = torch.load(load_path, map_location=torch.device('cpu'))
+            # print(loss_checkpoint.keys())
+        else: 
+            raise ValueError("load_path must not be None")
+        
+        mse_s_history = loss_checkpoint['mse_s_history']
+        mse_u_history = loss_checkpoint['mse_u_history']
+        mse_rho_history = loss_checkpoint['mse_rho_history']
+        mse_p_history = loss_checkpoint['mse_p_history']
+
+        rel_u_history = loss_checkpoint['rel_u_history']
+        rel_rho_history = loss_checkpoint['rel_rho_history']
+        rel_p_history = loss_checkpoint['rel_p_history']
+
+        mse_r_history = loss_checkpoint['mse_r_history']
+
+        return mse_s_history, mse_u_history, mse_rho_history, mse_p_history, rel_u_history, rel_rho_history, rel_p_history, mse_r_history
+    
+    def load_PDE_second_order_src_loss(self, load_path=None):
+        if load_path is not None: 
+            loss_checkpoint = torch.load(load_path, map_location=torch.device('cpu'))
+            # print(loss_checkpoint.keys())
+        else: 
+            raise ValueError("load_path must not be None")
+        
+        mse_r_history = loss_checkpoint['mse_r_history']
+        mse_r_src_history = loss_checkpoint['mse_r_src_history']
+
+        return mse_r_history, mse_r_src_history
+            
+    def load_PDE_first_order_loss(self, load_path=None):
+        if load_path is not None: 
+            loss_checkpoint = torch.load(load_path, map_location=torch.device('cpu'))
+            # print(loss_checkpoint.keys())
+        else: 
+            raise ValueError("load_path must not be None")
+        
+        mse_s_history = loss_checkpoint['mse_s_history']
+        mse_u_history = loss_checkpoint['mse_u_history']
+        mse_rho_history = loss_checkpoint['mse_rho_history']
+        mse_p_history = loss_checkpoint['mse_p_history']
+
+        rel_u_history = loss_checkpoint['rel_u_history']
+        rel_rho_history = loss_checkpoint['rel_rho_history']
+        rel_p_history = loss_checkpoint['rel_p_history']
+
+        mse_r1_history = loss_checkpoint['mse_r1_history']
+        mse_r2_history = loss_checkpoint['mse_r2_history']
+        mse_r3_history = loss_checkpoint['mse_r3_history']
+
+        return mse_s_history, mse_u_history, mse_rho_history, mse_p_history, rel_u_history, rel_rho_history, rel_p_history, mse_r1_history, mse_r2_history, mse_r3_history
+    
+    def load_PDE_first_order_src_loss(self, load_path=None):
+        if load_path is not None: 
+            loss_checkpoint = torch.load(load_path, map_location=torch.device('cpu'))
+            # print(loss_checkpoint.keys())
+        else: 
+            raise ValueError("load_path must not be None")
+        
+        mse_r1_history = loss_checkpoint['mse_r1_history']
+        mse_r2_history = loss_checkpoint['mse_r2_history']
+        mse_r3_history = loss_checkpoint['mse_r3_history']
+
+        mse_r1_src_history = loss_checkpoint['mse_r1_src_history']
+        mse_r2_src_history = loss_checkpoint['mse_r2_src_history']
+        mse_r3_src_history = loss_checkpoint['mse_r3_src_history']
+
+        return mse_r1_history, mse_r2_history, mse_r3_history, mse_r1_src_history, mse_r2_src_history, mse_r3_src_history
+
     def get_full_residuals(self, steps): 
         '''prelocate full residuals'''
         mse_s_history = [0.0] * (steps - 1)
@@ -228,26 +299,25 @@ class PINNTrainer():
         mse_s_history = loss_checkpoint['mse_s_history']
         mse_pde_history = loss_checkpoint['mse_pde_history']
         mse_pde_src_history = loss_checkpoint['mse_pde_src_history']
-        r1_ph_history = [r1_ph_history]
-        r2_ph_history = [r2_ph_history]
-        r3_ph_history = [r3_ph_history]
-        r1_src_history = [r1_src_history]
-        r2_src_history = [r2_src_history]
-        r3_src_history = [r3_src_history]
+        r1_ph_history = ['r1_ph_history']
+        r2_ph_history = ['r2_ph_history']
+        r3_ph_history = ['r3_ph_history']
+        r1_src_history = ['r1_src_history']
+        r2_src_history = ['r2_src_history']
+        r3_src_history = ['r3_src_history']
         return mse_s_history, mse_pde_history, mse_src_history, mse_pde_src_history, r1_ph_history, r2_ph_history, r3_ph_history, r1_src_history, r2_src_history, r3_src_history
     
     def plot_checkpoint(self, pinn, i, save=False, path=None):    
         self.solver.plot_model_result(pinn=pinn, step=i, save=save, save_path=path)
 
-    def save_checkpoint(self, pinn, optimiser, i, start_time, end_time, path=None):
+    def save_checkpoint(self, pinn, optimiser, i, accumulated_time, path=None):
         if path is None: 
             path = f"checkpoint/loss_checkpoint_{i}.pt"
         torch.save({
             'step': i,
             'model_state_dict': pinn.state_dict(),
             'optimizer_state_dict': optimiser.state_dict(),
-            'start_time': start_time, 
-            'end_time': end_time,
+            'accumulated_time': accumulated_time,
         }, path)
     
     def save_mse(self, i, mse_s_history, mse_pde_history, mse_src_history, mse_pde_src_history, save_path): 
@@ -259,18 +329,18 @@ class PINNTrainer():
             'mse_pde_src_history': mse_pde_src_history,    
         }, save_path)
 
-    def save_full_residuals(self, i, mse_s_history, mse_r1_history, mse_r2_history, mse_r3_history, mse_r1_src_history, mse_r2_src_history, mse_r3_src_history, mse_src_history, save_path): 
-        torch.save({
-            'step': i, 
-            'mse_s_history': mse_s_history,
-            'mse_src_history': mse_src_history,
-            'mse_r1_history': mse_r1_history,
-            'mse_r2_history': mse_r2_history,
-            'mse_r3_history': mse_r3_history,
-            'mse_r1_src_history': mse_r1_src_history,
-            'mse_r2_src_history': mse_r2_src_history,
-            'mse_r3_src_history': mse_r3_src_history,        
-        }, save_path)
+    # def save_full_residuals(self, i, mse_s_history, mse_r1_history, mse_r2_history, mse_r3_history, mse_r1_src_history, mse_r2_src_history, mse_r3_src_history, mse_src_history, save_path): 
+    #     torch.save({
+    #         'step': i, 
+    #         'mse_s_history': mse_s_history,
+    #         'mse_src_history': mse_src_history,
+    #         'mse_r1_history': mse_r1_history,
+    #         'mse_r2_history': mse_r2_history,
+    #         'mse_r3_history': mse_r3_history,
+    #         'mse_r1_src_history': mse_r1_src_history,
+    #         'mse_r2_src_history': mse_r2_src_history,
+    #         'mse_r3_src_history': mse_r3_src_history,        
+    #     }, save_path)
 
     def get_lr(self, step, transition, width, lr_start, lr_end):
         s = 1 / (1 + np.exp(-(step - transition) / width))
@@ -353,13 +423,7 @@ class PINNTrainer():
         rho_true = torch.tensor(self.solver.rho_fd[x_point, :], dtype=torch.float32, device=self.device).unsqueeze(1)
         p_true = torch.tensor(self.solver.p_fd[x_point, :], dtype=torch.float32, device=self.device).unsqueeze(1)
 
-        x_hat, t_hat, u_hat, p_hat, rho_hat = self.solver.scale(
-            x=x,
-            t=t,
-            u=u_true,
-            p=p_true,
-            rho=rho_true
-        )
+        x_hat, t_hat, u_hat, p_hat, rho_hat = self.solver.scale(x=x, t=t, u=u_true, p=p_true, rho=rho_true)
 
         X_hat = torch.cat([x_hat, t_hat], dim=1)
         Y_hat = torch.cat([u_hat, rho_hat, p_hat], dim=1)
@@ -374,7 +438,7 @@ class PINNTrainer():
 
         return loss, loss_u, loss_rho, loss_p
     
-    def compute_physical_loss_linear_homo(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    def compute_linear_first_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
         t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
         x_physics.requires_grad_(True)
@@ -388,28 +452,11 @@ class PINNTrainer():
         rho_physics_hat = pred_physics[:,1:2]
         p_physics_hat = pred_physics[:,2:3]
     
-        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_homo_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_homo(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat, rho_hat=rho_physics_hat)
 
         return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
-    
-    def compute_physical_loss_linear_homo_u_p(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
-        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        x_physics.requires_grad_(True)
-        t_physics.requires_grad_(True)
 
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:,0:1]
-        p_physics_hat = pred_physics[:,2:3]
-    
-        r1_ph, r2_ph = self.solver.compute_residuals_linear_homo_u_p_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat)
-
-        return (r1_ph**2).mean(), (r2_ph**2).mean()
-
-    def compute_physical_loss_linear_heter(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    def compute_nonlinear_first_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
         t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
         x_physics.requires_grad_(True)
@@ -423,273 +470,11 @@ class PINNTrainer():
         rho_physics_hat = pred_physics[:,1:2]
         p_physics_hat = pred_physics[:,2:3]
     
-        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_heter_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_nonlinear_homo(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat, rho_hat=rho_physics_hat)
 
         return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
 
-    def compute_physical_loss_nonlinear_homo(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
-        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        x_physics.requires_grad_(True)
-        t_physics.requires_grad_(True)
-
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:,0:1]
-        rho_physics_hat = pred_physics[:,1:2]
-        p_physics_hat = pred_physics[:,2:3]
-    
-        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_homo_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
-
-        return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
-    
-    def compute_physical_loss_nonlinear_homo_p(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
-        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        x_physics.requires_grad_(True)
-        t_physics.requires_grad_(True)
-
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        pred_physics = pinn(xt_physics_hat)
-        p_physics_hat = pred_physics[:,2:3]
-    
-        r_ph = self.solver.compute_residuals_nonlinear_p_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
-
-        return (r_ph**2).mean()
-        
-    def compute_physical_loss_at_source(self, pinn, N_sample_pde, t_min, t_max): 
-        x_physics = self.params.x0 * torch.rand(N_sample_pde, 1, device=self.device)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
-        x_physics.requires_grad_(True)
-        t_physics.requires_grad_(True)
-
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:,0:1]
-        rho_physics_hat = pred_physics[:,1:2]
-        p_physics_hat = pred_physics[:,2:3]
-    
-        r1_ph_src, r2_ph_src, r3_ph_src = self.solver.compute_residuals_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
-
-        return (r1_ph_src**2).mean(), (r2_ph_src**2).mean(), (r3_ph_src**2).mean()
-
-    def compute_spectral_physical_loss(self, pinn, batch_size):
-        """
-        Computes the physical loss using a structured pseudo-spectral grid 
-        so that the spatial FFT can correctly compute the fractional Laplacian.
-        """
-        # 1. Generate the static, ordered spatial grid points in physical units
-        # Shape: (Nx, 1)
-        x_grid = np.linspace(0, self.params.x_end, self.params.Nx, endpoint=False).reshape(-1, 1)
-        
-        # 2. Randomly sample a batch of continuous time points (e.g., 32 different snapshots)
-        # Assuming your solver's sample_batch can give you random time points within [0, T_max]
-        _, t_samples = self.solver.sample_batch(batch_size, self.device, 1)
-        t_samples = t_samples.cpu().numpy()  # Extract to numpy for meshgrid
-        
-        # 3. Create a 2D grid structure: every x paired with every sampled t
-        # X_mesh and T_mesh shapes: (Nx, batch_time_samples)
-        X_mesh, T_mesh = np.meshgrid(x_grid.flatten(), t_samples.flatten(), indexing='ij')
-        
-        # 4. Flatten out to pass to the neural network but maintain spatial ordering per time column
-        x_physics = torch.tensor(X_mesh.flatten().reshape(-1, 1), dtype=torch.float32, device=self.device, requires_grad=True)
-        t_physics = torch.tensor(T_mesh.flatten().reshape(-1, 1), dtype=torch.float32, device=self.device, requires_grad=True)
-
-        # 5. Scale to dimensionless network input
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        # 6. Forward pass through PINN -> Outputs shape: (Nx * batch_time_samples, 3)
-        pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:, 0:1]
-        rho_physics_hat = pred_physics[:, 1:2]
-        p_physics_hat = pred_physics[:, 2:3]
-    
-        # 7. Compute residuals, explicitly passing the temporal batch size for unflattening
-        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_scaled(
-            x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat, 
-            batch_size=batch_size
-        )
-
-        return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
-
-    def compute_periodicity_loss(self, pinn, N_sample_period, x_min, x_max, t_min, t_max):
-        '''compute periodicity loss between two points separated by one wavelength.'''
-        x_period = x_min + (x_max - x_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
-        t_period = t_min + (t_max - t_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
-        x_next = x_period + self.params.points_per_wavelength * self.params.dx
-
-        x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
-        x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
-
-        xt = torch.cat([x_period_hat, t_period_hat], dim=1)
-        xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
-
-        pred = pinn(xt)
-        pred_next = pinn(xt_next)
-
-        u = pred[:, 0:1]
-        rho = pred[:, 1:2]
-        p = pred[:, 2:3]
-
-        u_next = pred_next[:, 0:1]
-        rho_next = pred_next[:, 1:2] 
-        p_next = pred_next[:, 2:3]
-
-        MSE_period_u = ((u-u_next)**2).mean()
-        MSE_period_rho = ((rho-rho_next)**2).mean()
-        MSE_period_p = ((p-p_next)**2).mean()
-
-        MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
-
-        return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
-
-    def compute_periodicity_loss_between_trained_and_untrained(self, pinn, N_sample_period, x_min, x_max):
-        '''compute periodicity loss between two points separated by one wavelength.'''
-        t_min = 8000 * self.params.dt
-        t_max = 10000 * self.params.dt
-        x_period = x_min + (x_max - x_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
-        t_period = t_min + (t_max - t_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
-        x_next = x_period + 10 * self.params.points_per_wavelength * self.params.dx
-
-        x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
-        x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
-
-        xt = torch.cat([x_period_hat, t_period_hat], dim=1)
-        xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
-
-        pred = pinn(xt)
-        pred_next = pinn(xt_next)
-
-        u = pred[:, 0:1]
-        rho = pred[:, 1:2]
-        p = pred[:, 2:3]
-
-        u_next = pred_next[:, 0:1]
-        rho_next = pred_next[:, 1:2] 
-        p_next = pred_next[:, 2:3]
-
-        MSE_period_u = ((u-u_next)**2).mean()
-        MSE_period_rho = ((rho-rho_next)**2).mean()
-        MSE_period_p = ((p-p_next)**2).mean()
-
-        MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
-
-        return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
-
-    def compute_num_wavelength_periodicity_loss(self, pinn, N_sample_period, number_of_wavelengths, x_start,t_min, t_max):
-        '''compute periodicity loss between two points separated by one wavelength.'''
-        x_period = x_start * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
-        t_period = t_min + (t_max - t_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
-        x_next = x_period + self.params.points_per_wavelength * self.params.dx * number_of_wavelengths
-
-        x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
-        x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
-
-        xt = torch.cat([x_period_hat, t_period_hat], dim=1)
-        xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
-
-        pred = pinn(xt)
-        pred_next = pinn(xt_next)
-
-        u = pred[:, 0:1]
-        rho = pred[:, 1:2]
-        p = pred[:, 2:3]
-
-        u_next = pred_next[:, 0:1]
-        rho_next = pred_next[:, 1:2] 
-        p_next = pred_next[:, 2:3]
-
-        MSE_period_u = ((u-u_next)**2).mean()
-        MSE_period_rho = ((rho-rho_next)**2).mean()
-        MSE_period_p = ((p-p_next)**2).mean()
-
-        MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
-
-        return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
-    
-    def sample_extrema_points(self, N, x_min, x_max, t_min, t_max):
-        '''only for linear wave'''
-        x = x_min + (x_max - x_min) * torch.rand(N, 1, device=self.device)
-        t = t_min + (t_max - t_min) * torch.rand(N, 1, device=self.device)
-
-        n_cont = 2 * self.params.source_freq * (t - (x - self.params.x0)/self.params.c0) - 0.5
-
-        n = torch.round(n_cont)
-
-        t = (2*n + 1)/(4*self.params.source_freq) + (x - self.params.x0)/self.params.c0
-
-        return x, t
-
-    def compute_periodicity_extrema_loss(self, pinn, N_sample_period, x_min, x_max, t_min, t_max):
-        '''compute periodicity loss between two extrema points separated by one wavelength'''
-        x_period, t_period = self.sample_extrema_points(N_sample_period, x_min, x_max, t_min, t_max)
-        x_next = x_period + self.params.points_per_wavelength * self.params.dx
-
-        x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
-        x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
-
-        xt = torch.cat([x_period_hat, t_period_hat], dim=1)
-        xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
-
-        pred = pinn(xt)
-        pred_next = pinn(xt_next)
-
-        u = pred[:, 0:1]
-        rho = pred[:, 1:2]
-        p = pred[:, 2:3]
-
-        u_next = pred_next[:, 0:1]
-        rho_next = pred_next[:, 1:2] 
-        p_next = pred_next[:, 2:3]
-
-        MSE_period_u = ((u-u_next)**2).mean()
-        MSE_period_rho = ((rho-rho_next)**2).mean()
-        MSE_period_p = ((p-p_next)**2).mean()
-
-        MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
-
-        return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
-
-    def compute_characteristic_loss(self, pinn, N_sample_char, x_min, x_max, t_min, t_max):
-        x = x_min + (x_max - x_min) * torch.rand(N_sample_char, 1, device=self.device, requires_grad=True)
-        t = t_min + (t_max - t_min) * torch.rand(N_sample_char, 1, device=self.device, requires_grad=True)
-
-        x_next = x + self.params.c0 * self.params.dt
-        t_next = t + self.params.dt
-
-        x_hat, t_hat, _, _, _ = self.solver.scale(x=x, t=t)
-        x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_next)
-
-        xt = torch.cat([x_hat, t_hat], dim=1)
-        xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
-
-        pred = pinn(xt)
-        pred_next = pinn(xt_next)
-
-        u = pred[:, 0:1]
-        rho = pred[:, 1:2]
-        p = pred[:, 2:3]
-
-        u_next = pred_next[:, 0:1]
-        rho_next = pred_next[:, 1:2] 
-        p_next = pred_next[:, 2:3]
-
-        MSE_char_u = ((u-u_next)**2).mean()
-        MSE_char_rho = ((rho-rho_next)**2).mean()
-        MSE_char_p = ((p-p_next)**2).mean()
-
-        MSE_char = MSE_char_u + MSE_char_rho + MSE_char_p
-
-        return MSE_char, MSE_char_u, MSE_char_rho, MSE_char_p
-
-    def compute_r1(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    def compute_linear_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
         t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
 
@@ -697,15 +482,30 @@ class PINNTrainer():
         xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
 
         pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:,0:1]
-        rho_physics_hat = pred_physics[:,1:2]
         p_physics_hat = pred_physics[:,2:3]
     
-        r1 = self.solver.compute_r1_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+        r = self.solver.compute_linear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        return r1
+        return (r**2).mean()
 
-    def compute_r2(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    def compute_linear_second_order_pde_residual_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        
+        u = torch.rand(N_sample_pde, 1, device=self.device)
+        t_physics = t_min + (t_max - t_min) * u**0.5
+        t_physics.requires_grad_(True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r = self.solver.compute_linear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
+
+        return (r**2).mean()
+    
+    def compute_nonlinear_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
         t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
 
@@ -713,52 +513,21 @@ class PINNTrainer():
         xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
 
         pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:,0:1]
-        rho_physics_hat = pred_physics[:,1:2]
         p_physics_hat = pred_physics[:,2:3]
     
-        r2 = self.solver.compute_r2_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+        r = self.solver.compute_nonlinear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        return r2
+        return (r**2).mean()
 
-    def compute_r3(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
-        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
-
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        pred_physics = pinn(xt_physics_hat)
-        u_physics_hat = pred_physics[:,0:1]
-        rho_physics_hat = pred_physics[:,1:2]
-        p_physics_hat = pred_physics[:,2:3]
-    
-        r3 = self.solver.compute_r3_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
-
-        return r3
-      
-    def compute_source_sample_loss(self, pinn, N_sample_src, t_min, t_max): 
-        t_src = t_min + (t_max - t_min) * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
-        x_src = torch.full_like(t_src, self.params.x0)
-
-        x_src.requires_grad_(True)
-        t_src.requires_grad_(True)
-
-        x_src_hat, t_src_hat, _, _, _ = self.solver.scale(x=x_src, t=t_src)
-        xt_src_hat = torch.cat([x_src_hat, t_src_hat], dim=1)
-
-        pred_src = pinn(xt_src_hat)
-        u_src_hat = pred_src[:, 0:1]
-        rho_src_hat = pred_src[:, 1:2]
-        p_src_hat = pred_src[:, 2:3]
-
-        r1_src, r2_src, r3_src = self.solver.compute_residuals_scaled(x_src_hat, t_src_hat, u_src_hat, rho_src_hat, p_src_hat)
-
-        return (r1_src**2).mean(), (r2_src**2).mean(), (r3_src**2).mean()
-    
     def compute_source_pressure_loss(self, pinn, N_sample_src, t_min, t_max): 
-        t_src = t_min + (t_max - t_min) * torch.rand(N_sample_src, 1, device=self.device)
-        x_src = self.params.x0 * torch.rand(N_sample_src, 1, device=self.device)
+        N_gaussian = int(0.1 * N_sample_src)
+        N_uniform = N_sample_src - N_gaussian
+
+        t_gaussian = self.params.tc + self.params.sigma_t * torch.randn(N_gaussian, 1, device=self.device)
+        t_uniform = self.params.t_end * torch.rand(N_uniform, 1, device=self.device)
+
+        t_src = torch.cat([t_gaussian, t_uniform], dim=0)
+        x_src = self.params.x0 * torch.ones(N_sample_src, 1, device=self.device)
 
         x_src.requires_grad_(True)
         t_src.requires_grad_(True)
@@ -769,77 +538,435 @@ class PINNTrainer():
         pred_src = pinn(xt_src_hat)
         p_src_hat = pred_src[:, 2:3]
 
-        # p_src = p_src_hat * self.solver.p_scale
-        p_true = self.solver.pressure_source(x_src, t_src)
-        p_true_hat = p_true / self.solver.p_scale
-        MSE_src = torch.mean((p_src_hat - p_true_hat) ** 2)
+        p_true = self.solver.pressure_source(t_src)
+
+        p_src = p_src_hat * self.solver.p_scale
+        MSE_src = torch.mean((p_src - p_true) ** 2)
 
         return MSE_src
-       
-    def compute_single_linear_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
-        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
 
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+    def compute_source_pressure_loss_hat(self, pinn, N_sample_src):
+        N_gaussian = int(0.1 * N_sample_src)
+        N_uniform = N_sample_src - N_gaussian
 
-        pred_physics = pinn(xt_physics_hat)
-        p_physics_hat = pred_physics[:,2:3]
+        t_gaussian = self.params.tc + self.params.sigma_t * torch.randn(N_gaussian, 1, device=self.device)
+        t_uniform = self.params.t_end * torch.rand(N_uniform, 1, device=self.device)
+
+        t_src = torch.cat([t_gaussian, t_uniform], dim=0)
+        x_src = self.params.x0 * torch.ones(N_sample_src, 1, device=self.device)
+
+        x_src.requires_grad_(True)
+        t_src.requires_grad_(True)
+
+        x_src_hat, t_src_hat, _, _, _ = self.solver.scale(x=x_src, t=t_src)
+        xt_src_hat = torch.cat([x_src_hat, t_src_hat], dim=1)
+
+        pred_src = pinn(xt_src_hat)
+        p_src_hat = pred_src[:, 2:3]
+
+        p_true = self.solver.pressure_source(t_src)
+        p_true_hat = p_true / self.solver.p_scale
+
+        MSE_src_hat = torch.mean((p_src_hat - p_true_hat) ** 2)
+
+        return MSE_src_hat
     
-        r = self.solver.compute_simplified_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+    # def compute_physical_loss_at_source(self, pinn, N_sample_pde, t_min, t_max): 
+    #     x_physics = self.params.x0 * torch.ones(N_sample_pde, 1, device=self.device)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     x_physics.requires_grad_(True)
+    #     t_physics.requires_grad_(True)
 
-        return (r**2).mean()
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:,0:1]
+    #     rho_physics_hat = pred_physics[:,1:2]
+    #     p_physics_hat = pred_physics[:,2:3]
     
-    def compute_single_second_order_pde_residual_at_source(self, pinn, N_sample_src, t_min, t_max):
-        t_src = t_min + (t_max - t_min) * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
-        x_src = self.params.x0 * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
+    #     r1_ph_src, r2_ph_src, r3_ph_src = self.solver.compute_residuals(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
 
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_src, t=t_src)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+    #     return (r1_ph_src**2).mean(), (r2_ph_src**2).mean(), (r3_ph_src**2).mean()
 
-        pred_physics = pinn(xt_physics_hat)
-        p_physics_hat = pred_physics[:,2:3]
+    # def compute_linear_second_order_pde_residual_scaled(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     p_physics_hat = pred_physics[:,2:3]
     
-        r = self.solver.compute_simplified_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+    #     r_hat = self.solver.compute_linear_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        return (r**2).mean()
-
-    def compute_single_nonlinear_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
-        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
-        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
-
-        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
-
-        pred_physics = pinn(xt_physics_hat)
-        p_physics_hat = pred_physics[:,2:3]
+    #     return (r_hat**2).mean()
     
-        r = self.solver.compute_simplified_nonlinear_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+    # def compute_linear_second_order_pde_residual_at_source(self, pinn, N_sample_src, t_min, t_max):
+    #     t_src = t_min + (t_max - t_min) * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
+    #     x_src = self.params.x0 * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
 
-        return (r**2).mean()
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_src, t=t_src)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     p_physics_hat = pred_physics[:,2:3]
     
-    def compute_single_second_order_pde_residual_on_average(
-        self, pinn, N_x, N_t, x_min, x_max, t_min, t_max
-    ):
-        x = torch.linspace(x_min, x_max, N_x, device=self.device)
-        t = torch.linspace(t_min, t_max, N_t, device=self.device)
+    #     r_hat = self.solver.compute_simplified_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        X, T = torch.meshgrid(x, t, indexing='ij')
+    #     return (r_hat**2).mean()
 
-        x_physics = X.reshape(-1, 1).requires_grad_(True)
-        t_physics = T.reshape(-1, 1).requires_grad_(True)
+    # def compute_physical_loss_linear_homo_u_p(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     x_physics.requires_grad_(True)
+    #     t_physics.requires_grad_(True)
 
-        x_hat, t_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-        xt_hat = torch.cat([x_hat, t_hat], dim=1)
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
 
-        pred = pinn(xt_hat)
-        p_hat = pred[:, 2:3]
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:,0:1]
+    #     p_physics_hat = pred_physics[:,2:3]
+    
+    #     r1_ph, r2_ph = self.solver.compute_residuals_linear_homo_u_p_scaled(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat)
 
-        r = self.solver.compute_simplified_second_order_residuals_scaled(
-            x_hat, t_hat, p_hat
-        )
-        print(f"Average second-order residual: {r.mean().item():.4e}")
-        return (r ** 2).mean()
+    #     return (r1_ph**2).mean(), (r2_ph**2).mean()
+
+    # def compute_physical_loss_linear_heter(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     x_physics.requires_grad_(True)
+    #     t_physics.requires_grad_(True)
+
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:,0:1]
+    #     rho_physics_hat = pred_physics[:,1:2]
+    #     p_physics_hat = pred_physics[:,2:3]
+    
+    #     r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_heter_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+
+    #     return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
+    
+    # def compute_physical_loss_nonlinear_homo_p(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
+    #     x_physics.requires_grad_(True)
+    #     t_physics.requires_grad_(True)
+
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     p_physics_hat = pred_physics[:,2:3]
+    
+    #     r_ph = self.solver.compute_residuals_nonlinear_p_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+
+    #     return (r_ph**2).mean()
+        
+    # def compute_spectral_physical_loss(self, pinn, batch_size):
+    #     """
+    #     Computes the physical loss using a structured pseudo-spectral grid 
+    #     so that the spatial FFT can correctly compute the fractional Laplacian.
+    #     """
+    #     # 1. Generate the static, ordered spatial grid points in physical units
+    #     # Shape: (Nx, 1)
+    #     x_grid = np.linspace(0, self.params.x_end, self.params.Nx, endpoint=False).reshape(-1, 1)
+        
+    #     # 2. Randomly sample a batch of continuous time points (e.g., 32 different snapshots)
+    #     # Assuming your solver's sample_batch can give you random time points within [0, T_max]
+    #     _, t_samples = self.solver.sample_batch(batch_size, self.device, 1)
+    #     t_samples = t_samples.cpu().numpy()  # Extract to numpy for meshgrid
+        
+    #     # 3. Create a 2D grid structure: every x paired with every sampled t
+    #     # X_mesh and T_mesh shapes: (Nx, batch_time_samples)
+    #     X_mesh, T_mesh = np.meshgrid(x_grid.flatten(), t_samples.flatten(), indexing='ij')
+        
+    #     # 4. Flatten out to pass to the neural network but maintain spatial ordering per time column
+    #     x_physics = torch.tensor(X_mesh.flatten().reshape(-1, 1), dtype=torch.float32, device=self.device, requires_grad=True)
+    #     t_physics = torch.tensor(T_mesh.flatten().reshape(-1, 1), dtype=torch.float32, device=self.device, requires_grad=True)
+
+    #     # 5. Scale to dimensionless network input
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     # 6. Forward pass through PINN -> Outputs shape: (Nx * batch_time_samples, 3)
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:, 0:1]
+    #     rho_physics_hat = pred_physics[:, 1:2]
+    #     p_physics_hat = pred_physics[:, 2:3]
+    
+    #     # 7. Compute residuals, explicitly passing the temporal batch size for unflattening
+    #     r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_scaled(
+    #         x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat, 
+    #         batch_size=batch_size
+    #     )
+
+    #     return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
+
+    # def compute_periodicity_loss(self, pinn, N_sample_period, x_min, x_max, t_min, t_max):
+    #     '''compute periodicity loss between two points separated by one wavelength.'''
+    #     x_period = x_min + (x_max - x_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
+    #     t_period = t_min + (t_max - t_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
+    #     x_next = x_period + self.params.points_per_wavelength * self.params.dx
+
+    #     x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
+    #     x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
+
+    #     xt = torch.cat([x_period_hat, t_period_hat], dim=1)
+    #     xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
+
+    #     pred = pinn(xt)
+    #     pred_next = pinn(xt_next)
+
+    #     u = pred[:, 0:1]
+    #     rho = pred[:, 1:2]
+    #     p = pred[:, 2:3]
+
+    #     u_next = pred_next[:, 0:1]
+    #     rho_next = pred_next[:, 1:2] 
+    #     p_next = pred_next[:, 2:3]
+
+    #     MSE_period_u = ((u-u_next)**2).mean()
+    #     MSE_period_rho = ((rho-rho_next)**2).mean()
+    #     MSE_period_p = ((p-p_next)**2).mean()
+
+    #     MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
+
+    #     return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
+
+    # def compute_periodicity_loss_between_trained_and_untrained(self, pinn, N_sample_period, x_min, x_max):
+    #     '''compute periodicity loss between two points separated by one wavelength.'''
+    #     t_min = 8000 * self.params.dt
+    #     t_max = 10000 * self.params.dt
+    #     x_period = x_min + (x_max - x_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
+    #     t_period = t_min + (t_max - t_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
+    #     x_next = x_period + 10 * self.params.points_per_wavelength * self.params.dx
+
+    #     x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
+    #     x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
+
+    #     xt = torch.cat([x_period_hat, t_period_hat], dim=1)
+    #     xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
+
+    #     pred = pinn(xt)
+    #     pred_next = pinn(xt_next)
+
+    #     u = pred[:, 0:1]
+    #     rho = pred[:, 1:2]
+    #     p = pred[:, 2:3]
+
+    #     u_next = pred_next[:, 0:1]
+    #     rho_next = pred_next[:, 1:2] 
+    #     p_next = pred_next[:, 2:3]
+
+    #     MSE_period_u = ((u-u_next)**2).mean()
+    #     MSE_period_rho = ((rho-rho_next)**2).mean()
+    #     MSE_period_p = ((p-p_next)**2).mean()
+
+    #     MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
+
+    #     return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
+
+    # def compute_num_wavelength_periodicity_loss(self, pinn, N_sample_period, number_of_wavelengths, x_start,t_min, t_max):
+    #     '''compute periodicity loss between two points separated by one wavelength.'''
+    #     x_period = x_start * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
+    #     t_period = t_min + (t_max - t_min) * torch.rand(N_sample_period, 1, device=self.device, requires_grad=True)
+    #     x_next = x_period + self.params.points_per_wavelength * self.params.dx * number_of_wavelengths
+
+    #     x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
+    #     x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
+
+    #     xt = torch.cat([x_period_hat, t_period_hat], dim=1)
+    #     xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
+
+    #     pred = pinn(xt)
+    #     pred_next = pinn(xt_next)
+
+    #     u = pred[:, 0:1]
+    #     rho = pred[:, 1:2]
+    #     p = pred[:, 2:3]
+
+    #     u_next = pred_next[:, 0:1]
+    #     rho_next = pred_next[:, 1:2] 
+    #     p_next = pred_next[:, 2:3]
+
+    #     MSE_period_u = ((u-u_next)**2).mean()
+    #     MSE_period_rho = ((rho-rho_next)**2).mean()
+    #     MSE_period_p = ((p-p_next)**2).mean()
+
+    #     MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
+
+    #     return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
+    
+    # def sample_extrema_points(self, N, x_min, x_max, t_min, t_max):
+    #     '''only for linear wave'''
+    #     x = x_min + (x_max - x_min) * torch.rand(N, 1, device=self.device)
+    #     t = t_min + (t_max - t_min) * torch.rand(N, 1, device=self.device)
+
+    #     n_cont = 2 * self.params.source_freq * (t - (x - self.params.x0)/self.params.c0) - 0.5
+
+    #     n = torch.round(n_cont)
+
+    #     t = (2*n + 1)/(4*self.params.source_freq) + (x - self.params.x0)/self.params.c0
+
+    #     return x, t
+
+    # def compute_periodicity_extrema_loss(self, pinn, N_sample_period, x_min, x_max, t_min, t_max):
+    #     '''compute periodicity loss between two extrema points separated by one wavelength'''
+    #     x_period, t_period = self.sample_extrema_points(N_sample_period, x_min, x_max, t_min, t_max)
+    #     x_next = x_period + self.params.points_per_wavelength * self.params.dx
+
+    #     x_period_hat, t_period_hat, _, _, _ = self.solver.scale(x=x_period, t=t_period)
+    #     x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_period)
+
+    #     xt = torch.cat([x_period_hat, t_period_hat], dim=1)
+    #     xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
+
+    #     pred = pinn(xt)
+    #     pred_next = pinn(xt_next)
+
+    #     u = pred[:, 0:1]
+    #     rho = pred[:, 1:2]
+    #     p = pred[:, 2:3]
+
+    #     u_next = pred_next[:, 0:1]
+    #     rho_next = pred_next[:, 1:2] 
+    #     p_next = pred_next[:, 2:3]
+
+    #     MSE_period_u = ((u-u_next)**2).mean()
+    #     MSE_period_rho = ((rho-rho_next)**2).mean()
+    #     MSE_period_p = ((p-p_next)**2).mean()
+
+    #     MSE_period = MSE_period_u + MSE_period_rho + MSE_period_p
+
+    #     return MSE_period, MSE_period_u, MSE_period_rho, MSE_period_p
+
+    # def compute_characteristic_loss(self, pinn, N_sample_char, x_min, x_max, t_min, t_max):
+    #     x = x_min + (x_max - x_min) * torch.rand(N_sample_char, 1, device=self.device, requires_grad=True)
+    #     t = t_min + (t_max - t_min) * torch.rand(N_sample_char, 1, device=self.device, requires_grad=True)
+
+    #     x_next = x + self.params.c0 * self.params.dt
+    #     t_next = t + self.params.dt
+
+    #     x_hat, t_hat, _, _, _ = self.solver.scale(x=x, t=t)
+    #     x_next_hat, t_next_hat, _, _, _ = self.solver.scale(x=x_next, t=t_next)
+
+    #     xt = torch.cat([x_hat, t_hat], dim=1)
+    #     xt_next = torch.cat([x_next_hat, t_next_hat], dim=1)
+
+    #     pred = pinn(xt)
+    #     pred_next = pinn(xt_next)
+
+    #     u = pred[:, 0:1]
+    #     rho = pred[:, 1:2]
+    #     p = pred[:, 2:3]
+
+    #     u_next = pred_next[:, 0:1]
+    #     rho_next = pred_next[:, 1:2] 
+    #     p_next = pred_next[:, 2:3]
+
+    #     MSE_char_u = ((u-u_next)**2).mean()
+    #     MSE_char_rho = ((rho-rho_next)**2).mean()
+    #     MSE_char_p = ((p-p_next)**2).mean()
+
+    #     MSE_char = MSE_char_u + MSE_char_rho + MSE_char_p
+
+    #     return MSE_char, MSE_char_u, MSE_char_rho, MSE_char_p
+
+    # def compute_r1(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:,0:1]
+    #     rho_physics_hat = pred_physics[:,1:2]
+    #     p_physics_hat = pred_physics[:,2:3]
+    
+    #     r1 = self.solver.compute_r1_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+
+    #     return r1
+
+    # def compute_r2(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:,0:1]
+    #     rho_physics_hat = pred_physics[:,1:2]
+    #     p_physics_hat = pred_physics[:,2:3]
+    
+    #     r2 = self.solver.compute_r2_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+
+    #     return r2
+
+    # def compute_r3(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
+    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+    #     pred_physics = pinn(xt_physics_hat)
+    #     u_physics_hat = pred_physics[:,0:1]
+    #     rho_physics_hat = pred_physics[:,1:2]
+    #     p_physics_hat = pred_physics[:,2:3]
+    
+    #     r3 = self.solver.compute_r3_scaled(x_physics_hat, t_physics_hat, u_physics_hat, p_physics_hat, rho_physics_hat)
+
+    #     return r3
+      
+    # def compute_source_sample_loss(self, pinn, N_sample_src, t_min, t_max): 
+    #     t_src = t_min + (t_max - t_min) * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
+    #     x_src = torch.full_like(t_src, self.params.x0)
+
+    #     x_src.requires_grad_(True)
+    #     t_src.requires_grad_(True)
+
+    #     x_src_hat, t_src_hat, _, _, _ = self.solver.scale(x=x_src, t=t_src)
+    #     xt_src_hat = torch.cat([x_src_hat, t_src_hat], dim=1)
+
+    #     pred_src = pinn(xt_src_hat)
+    #     u_src_hat = pred_src[:, 0:1]
+    #     rho_src_hat = pred_src[:, 1:2]
+    #     p_src_hat = pred_src[:, 2:3]
+
+    #     r1_src, r2_src, r3_src = self.solver.compute_residuals_scaled(x_src_hat, t_src_hat, u_src_hat, rho_src_hat, p_src_hat)
+
+    #     return (r1_src**2).mean(), (r2_src**2).mean(), (r3_src**2).mean()
+    
+    # def compute_single_second_order_pde_residual_on_average(
+    #     self, pinn, N_x, N_t, x_min, x_max, t_min, t_max
+    # ):
+    #     x = torch.linspace(x_min, x_max, N_x, device=self.device)
+    #     t = torch.linspace(t_min, t_max, N_t, device=self.device)
+
+    #     X, T = torch.meshgrid(x, t, indexing='ij')
+
+    #     x_physics = X.reshape(-1, 1).requires_grad_(True)
+    #     t_physics = T.reshape(-1, 1).requires_grad_(True)
+
+    #     x_hat, t_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+    #     xt_hat = torch.cat([x_hat, t_hat], dim=1)
+
+    #     pred = pinn(xt_hat)
+    #     p_hat = pred[:, 2:3]
+
+    #     r = self.solver.compute_simplified_second_order_residuals_scaled(
+    #         x_hat, t_hat, p_hat
+    #     )
+    #     print(f"Average second-order residual: {r.mean().item():.4e}")
+    #     return (r ** 2).mean()
     
     def print_loss(self, i, start_time, end_time, loss, loss_u, loss_rho, loss_p, mse_r1, mse_r2, mse_r3, MSE_src, mse_r1_src, mse_r2_src, mse_r3_src): 
         print(
@@ -928,12 +1055,12 @@ class PINNTrainer():
         
         plt.close()
 
-    def plot_loss_checkpoint(self, start_point=20000, end_point=40000, save=False):
-        _, _, i, mse_s_history, mse_pde_history, mse_pde_src_history, r1_ph_history, r2_ph_history, r3_ph_history, r1_src_history, r2_src_history, r3_src_history = self.load_pinn(start_point=start_point, end_point=end_point)
-        print(f"Loading checkpoint at step {i} successfully.")
-        self.plot_loss_epoch(mse_s_history, mse_pde_history, mse_pde_src_history, i, save=save, label='MSE') 
-        self.plot_loss_epoch(r1_ph_history, r2_ph_history, r3_ph_history, i, save=save, label='physical_loss') 
-        self.plot_loss_epoch(r1_src_history, r2_src_history, r3_src_history, i, save=save, label='physical_loss_src') 
+    # def plot_loss_checkpoint(self, start_point=20000, end_point=40000, save=False):
+    #     _, _, i, mse_s_history, mse_pde_history, mse_pde_src_history, r1_ph_history, r2_ph_history, r3_ph_history, r1_src_history, r2_src_history, r3_src_history = self.load_pinn(start_point=start_point, end_point=end_point)
+    #     print(f"Loading checkpoint at step {i} successfully.")
+    #     self.plot_loss_epoch(mse_s_history, mse_pde_history, mse_pde_src_history, i, save=save, label='MSE') 
+    #     self.plot_loss_epoch(r1_ph_history, r2_ph_history, r3_ph_history, i, save=save, label='physical_loss') 
+    #     self.plot_loss_epoch(r1_src_history, r2_src_history, r3_src_history, i, save=save, label='physical_loss_src') 
 
     def calculate_residuals_at_x(self, pinn, N_t, x_value): 
         '''calculate the full time residuals at a specific spatial point.
@@ -1025,7 +1152,7 @@ class PINNTrainer():
         if x_value is None: 
             x_value = self.params.x_detector
 
-        assert 0 < x_value <= self.params.x_end
+        assert hx <= x_value < self.params.x_end
 
         ht = self.params.t_end / (N_t - 1)
         hx = self.params.x_end / (N_x - 1)
@@ -1508,7 +1635,7 @@ class PINNTrainer():
 
     def compare_residual_autograd_fd_for_pinn(self, N_x, N_t, x_point, load_path='checkpoint/model/checkpoint_500000.pt', model='FFE'):  
         x_value = (x_point-1)*self.params.dx
-        pinn, _, i = self.load_pinn(start_point=None, load_path=load_path, model=model)
+        pinn, _, i = self.load_pinn(load_path=load_path, model=model)
         
         r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, t_physics = self.calculate_residuals_at_x(pinn, N_t, x_value)
         r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, = self.calculate_residuals_FD(pinn, N_x, N_t, x_value)
@@ -1516,7 +1643,7 @@ class PINNTrainer():
 
     def compare_residual_kwave_autograd(self, x_point, load_path='checkpoint/model/checkpoint_500000.pt', model='FFE'):     
         x_value = round((x_point-1)*self.params.dx, 10)
-        pinn, _, i = self.load_pinn(start_point=None, load_path=load_path, model=model)
+        pinn, _, i = self.load_pinn(load_path=load_path, model=model)
 
         r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, t_physics, mse_r1_auto_pinn, mse_r2_auto_pinn, mse_r3_auto_pinn = self.calculate_residuals_at_x(pinn, self.params.Nt, x_value)
         r1_fd_kwave, r2_fd_kwave, r3_fd_kwave, mse_r1_fd_kwave, mse_r2_fd_kwave, mse_r3_fd_kwave = self.calculate_residuals_FD_kwave(x_point)
@@ -1525,7 +1652,7 @@ class PINNTrainer():
 
     def compare_residual_all(self, x_point, model='FFE'):     
         x_value = (x_point-1)*self.params.dx   
-        pinn, _, i = self.load_pinn(start_point=None, end_point=500000)
+        pinn, _, i = self.load_pinn(load_path=load_path, model=model)
 
         r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, t_physics = self.calculate_residuals_at_x(pinn, self.params.Nt, x_value)
         r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, = self.calculate_residuals_FD(pinn, self.params.Nx, self.params.Nt, x_value)
@@ -1533,7 +1660,7 @@ class PINNTrainer():
         self.compare_three_residuals_at_x(i, r1_auto_pinn, r2_auto_pinn, r3_auto_pinn, r1_fd_pinn, r2_fd_pinn, r3_fd_pinn, r1_fd_kwave, r2_fd_kwave, r3_fd_kwave, t_physics, x_point, model=model, save=True)
     
     def print_boundary_loss_at_x(self, x_point, load_path='checkpoint/model/checkpoint_500000.pt', model='FFE'): 
-        pinn, _, _ = self.load_pinn(start_point=None, load_path=load_path, model=model)
+        pinn, _, _ = self.load_pinn(load_path=load_path, model=model)
         loss, mse_u, mse_rho, mse_p= self.compute_boundary_loss_at_x(pinn, x_point)
         print(f"Boundary loss at x_point {x_point}: total {loss:.4e}, mse_u {mse_u:.4e}, mse_rho {mse_rho:.4e}, mse_p {mse_p:.4e}")
 
