@@ -3,12 +3,15 @@ import numpy as np
 import h5py
 
 from PINN_1d import *
-from params import LinearHomo1D, NonlinearHomo1D
+from params import *
 
 # params = LinearHomo1D()
-params = NonlinearHomo1D()
+# params = LinearHomo1D_2()
+# params = NonlinearHomo1D()
+params = NonlinearHomo1D_2()
+
 with h5py.File(
-    f"data/1d_kWave_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}_local_3_alpha0_1.000000e-06.mat", "r") as f:
+    f"data/1d_kWave_BonA_{round(params.BonA)}_Nt_{params.Nt}_Nx_{params.Nx}_local_{params.num_cycles}.mat", "r") as f:
     p_fd = np.array(f["sensor_data"]["p"]).T
     u_fd = np.array(f["sensor_data"]["ux"]).T
     rho_fd = np.array(f["sensor_data"]["rhox"]).T
