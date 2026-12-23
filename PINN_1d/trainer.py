@@ -8,13 +8,13 @@ from .solver import WavePropagation1D
 from lambda_values import LambdaOptions
 
 class PINNTrainer(): 
-    def __init__(self, params):
+    def __init__(self, params, load_path=None):
         self.params = params
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         print("Using device:", self.device)
         if torch.cuda.is_available():
             print("GPU:", torch.cuda.get_device_name(0))
-        self.solver = WavePropagation1D(params)
+        self.solver = WavePropagation1D(params, load_path=load_path)
 
     def get_pinn(self, model='FFE', lr=1e-3, in_dim=2, n_freq=64, hidden=128, layers=4, scale=10.0):
         if model == 'FFE': 
@@ -394,6 +394,28 @@ class PINNTrainer():
 
         return loss, loss_u, loss_rho, loss_p, rel_u, rel_rho, rel_p
     
+    def compute_boundary_loss_with_small_domain(self, pinn, N_sample_s, t_range=1000, x_range=100): 
+        X, Y = self.solver.sample_batch_small_domain(N_sample_s, self.device, t_range, x_range)
+        pred = pinn(X)
+
+        loss_u = nn.MSELoss()(pred[:, 0], Y[:, 0])
+        loss_rho = nn.MSELoss()(pred[:, 1], Y[:, 1])
+        loss_p = nn.MSELoss()(pred[:, 2], Y[:, 2])
+
+        loss = loss_u + loss_rho + loss_p
+
+        rel_u = self.relative_l2_error(pred[:, 0], Y[:, 0])
+        rel_rho = self.relative_l2_error(pred[:, 1], Y[:, 1])
+        rel_p = self.relative_l2_error(pred[:, 2], Y[:, 2])
+
+        # rescaled_loss_u = torch.mean((pred[:, 0]*self.solver.u_scale - Y[:, 0]*self.solver.u_scale)**2)
+        # rescaled_loss_rho = torch.mean((pred[:, 1]*self.solver.rho_scale - Y[:, 1]*self.solver.rho_scale)**2)
+        # rescaled_loss_p = torch.mean((pred[:, 2]*self.solver.p_scale - Y[:, 2]*self.solver.p_scale)**2)
+
+        # print(f"Rescaled Loss on u: {rescaled_loss_u.item():.4e} | rho: {rescaled_loss_rho.item():.4e} | p: {rescaled_loss_p.item():.4e}")
+
+        return loss, loss_u, loss_rho, loss_p, rel_u, rel_rho, rel_p
+    
     def compute_boundary_loss(self, pinn, N_sample_s, time_sampling_ratio): 
         X, Y = self.solver.sample_batch(N_sample_s, self.device, time_sampling_ratio)
         pred = pinn(X)
@@ -411,6 +433,13 @@ class PINNTrainer():
         # print(f"Rescaled Loss on u: {rescaled_loss_u.item():.4e} | rho: {rescaled_loss_rho.item():.4e} | p: {rescaled_loss_p.item():.4e}")
 
         return loss, loss_u, loss_rho, loss_p
+
+    def compute_boundary_loss_p(self, pinn, N_sample_s, time_sampling_ratio): 
+        X, Y = self.solver.sample_batch(N_sample_s, self.device, time_sampling_ratio)
+        pred = pinn(X)
+        loss_p = nn.MSELoss()(pred[:, 2], Y[:, 2])
+        
+        return loss_p
         
     def compute_boundary_loss_at_x(self, pinn, x_point):
         t = torch.arange(0, self.params.Nt, device=self.device) * self.params.dt
@@ -455,6 +484,25 @@ class PINNTrainer():
         r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_homo(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat, rho_hat=rho_physics_hat)
 
         return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
+    
+    def compute_linear_first_order_pde_residual_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, u_power=0.1): 
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        
+        u = torch.rand(N_sample_pde, 1, device=self.device)
+        t_physics = t_min + (t_max - t_min) * u**u_power
+        t_physics.requires_grad_(True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        u_physics_hat = pred_physics[:,0:1]
+        rho_physics_hat = pred_physics[:,1:2]
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_linear_homo(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat, rho_hat=rho_physics_hat)
+
+        return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
 
     def compute_nonlinear_first_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max): 
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
@@ -474,6 +522,43 @@ class PINNTrainer():
 
         return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
 
+    def compute_nonlinear_first_order_pde_residual_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, u_power=0.3):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        
+        u = torch.rand(N_sample_pde, 1, device=self.device)
+        t_physics = t_min + (t_max - t_min) * u**u_power
+        t_physics.requires_grad_(True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        u_physics_hat = pred_physics[:,0:1]
+        rho_physics_hat = pred_physics[:,1:2]
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r1_ph, r2_ph, r3_ph = self.solver.compute_residuals_nonlinear_homo(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat, rho_hat=rho_physics_hat)
+
+        return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
+
+    def compute_damping_first_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, plus_attenuation=False): 
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device)
+        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device)
+        x_physics.requires_grad_(True)
+        t_physics.requires_grad_(True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        u_physics_hat = pred_physics[:,0:1]
+        rho_physics_hat = pred_physics[:,1:2]
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r1_ph, r2_ph, r3_ph = self.solver.compute_damping_first_order_residuals(x_hat=x_physics_hat, t_hat=t_physics_hat, u_hat=u_physics_hat, p_hat=p_physics_hat, rho_hat=rho_physics_hat, plus_attenuation=plus_attenuation)
+
+        return (r1_ph**2).mean(), (r2_ph**2).mean(), (r3_ph**2).mean()
+
     def compute_linear_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
         t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
@@ -486,13 +571,13 @@ class PINNTrainer():
     
         r = self.solver.compute_linear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        return (r**2).mean()
+        return (r.to(torch.float64)**2).mean()
 
-    def compute_linear_second_order_pde_residual_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+    def compute_linear_second_order_pde_residual_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, u_power=0.3):
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
         
         u = torch.rand(N_sample_pde, 1, device=self.device)
-        t_physics = t_min + (t_max - t_min) * u**0.5
+        t_physics = t_min + (t_max - t_min) * u**u_power
         t_physics.requires_grad_(True)
 
         x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
@@ -503,7 +588,7 @@ class PINNTrainer():
     
         r = self.solver.compute_linear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        return (r**2).mean()
+        return (r.to(torch.float64)**2).mean()
     
     def compute_nonlinear_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
         x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
@@ -517,7 +602,79 @@ class PINNTrainer():
     
         r = self.solver.compute_nonlinear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
 
-        return (r**2).mean()
+        return (r.to(torch.float64)**2).mean()
+
+    def compute_nonlinear_undamped_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r = self.solver.compute_nonlinear_undamped_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
+
+        return (r.to(torch.float64)**2).mean()
+        
+    def compute_nonlinear_second_order_pde_residual_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, u_power=0.3):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        u = torch.rand(N_sample_pde, 1, device=self.device)
+        t_physics = t_min + (t_max - t_min) * u**u_power
+        t_physics.requires_grad_(True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r = self.solver.compute_nonlinear_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat)
+
+        return (r.to(torch.float64)**2).mean()
+
+    def compute_nonlinear_second_order_pde_residual_scaled(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r_hat = self.solver.compute_nonlinear_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+
+        return (r_hat**2).mean()
+
+    def compute_damping_second_order_pde_residual(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, plus_attenuation=False):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r = self.solver.compute_damping_second_order_residuals(x_physics_hat, t_physics_hat, p_physics_hat, plus_attenuation=plus_attenuation)
+
+        return (r.to(torch.float64)**2).mean()
+
+    def compute_damping_second_order_pde_residual_scaled(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r_hat = self.solver.compute_damping_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+
+        return (r_hat**2).mean()
 
     def compute_source_pressure_loss(self, pinn, N_sample_src, t_min, t_max): 
         N_gaussian = int(0.1 * N_sample_src)
@@ -589,20 +746,37 @@ class PINNTrainer():
 
     #     return (r1_ph_src**2).mean(), (r2_ph_src**2).mean(), (r3_ph_src**2).mean()
 
-    # def compute_linear_second_order_pde_residual_scaled(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
-    #     x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
-    #     t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+    def compute_linear_second_order_pde_residual_scaled(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        t_physics = t_min + (t_max - t_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
 
-    #     x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
-    #     xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
 
-    #     pred_physics = pinn(xt_physics_hat)
-    #     p_physics_hat = pred_physics[:,2:3]
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
     
-    #     r_hat = self.solver.compute_linear_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+        r_hat = self.solver.compute_linear_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
 
-    #     return (r_hat**2).mean()
+        return (r_hat**2).mean()
     
+    def compute_linear_second_order_pde_residual_scaled_biased_sampling(self, pinn, N_sample_pde, x_min, x_max, t_min, t_max, u_power=0.3):
+        x_physics = x_min + (x_max - x_min) * torch.rand(N_sample_pde, 1, device=self.device, requires_grad=True)
+        
+        u = torch.rand(N_sample_pde, 1, device=self.device)
+        t_physics = t_min + (t_max - t_min) * u**u_power
+        t_physics.requires_grad_(True)
+
+        x_physics_hat, t_physics_hat, _, _, _ = self.solver.scale(x=x_physics, t=t_physics)
+        xt_physics_hat = torch.cat([x_physics_hat, t_physics_hat], dim=1)
+
+        pred_physics = pinn(xt_physics_hat)
+        p_physics_hat = pred_physics[:,2:3]
+    
+        r_hat = self.solver.compute_linear_second_order_residuals_scaled(x_physics_hat, t_physics_hat, p_physics_hat)
+
+        return (r_hat**2).mean()
+
     # def compute_linear_second_order_pde_residual_at_source(self, pinn, N_sample_src, t_min, t_max):
     #     t_src = t_min + (t_max - t_min) * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)
     #     x_src = self.params.x0 * torch.rand(N_sample_src, 1, device=self.device, requires_grad=True)

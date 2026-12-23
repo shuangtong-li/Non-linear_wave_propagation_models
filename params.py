@@ -1,250 +1,152 @@
 import json
-from dataclasses import dataclass
-from numpy import pi, tan
+from dataclasses import dataclass, field
+from pathlib import Path
+import numpy as np
+
+with open(Path(__file__).with_name("params.json"), "r") as f:
+    PARAMS = json.load(f)
+
 
 @dataclass
-class LinearHomo1D:
-    '''based on K-Wave example 'example_na_modelling_nonlinearity.m' '''
-    with open('params.json', 'r') as f:
-        params_json = json.load(f)['LinearHomo1D']
+class WaveParameters:
+    config_name: str
 
-    # parameters
-    p0: float = params_json['p0']                                              # source pressure [Pa]
-    c0: float = params_json['c0']                                              # sound speed [m/s]
-    rho0: float = params_json['rho0']                                          # density [kg/m^3]
-    alpha_0: float = params_json['alpha_0']                                    # absorption coefficient [dB/(MHz^2 cm)]
-    sigma: float = params_json['sigma']                                        # shock parameter
-    source_freq: float = params_json['source_freq']                            # frequency [Hz]
-    #20_000 Hz
-    points_per_wavelength: int = params_json['points_per_wavelength']          # number of grid points per wavelength at f0 [grid point]
-    wavelength_separation: int = params_json['wavelength_separation']          # separation (number of waves) between the source and detector
-    pml_size: int = params_json['pml_size']                                    # PML size   
-    pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
-    CFL: float = params_json['CFL']                                            # CFL number        
+    def __post_init__(self):
 
-    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
-    Nt: int = params_json['Nt']                                                # number of time point [grid point]
-    source_pos: int = params_json['source_pos']                                # source position [grid point]
+        params = PARAMS[self.config_name]
 
-    # grid
-    dx: float = c0 / (points_per_wavelength * source_freq) 
-    Nx: int = wavelength_separation * points_per_wavelength + 20               # number of grid points in the x direction (distance + 20) [grid point]
+        # parameters
+        p0: float = field(init=False)
+        c0: float = field(init=False)
+        rho0: float = field(init=False)
+        alpha_0: float = field(init=False)
+        source_freq: float = field(init=False)
+        points_per_wavelength: int = field(init=False)
+        wavelength_separation: int = field(init=False)
+        pml_size: int = field(init=False)
+        pml_alpha: float = field(init=False)
+        CFL: float = field(init=False)
 
-    # medium
-    sound_speed: float = c0
-    density: float = rho0
-    alpha_power: int = 2
-    alpha_coeff: float = alpha_0
-    f_max: float = sound_speed / (2 * dx) 
-    
-    # source
-    # source_pos: int = 10                                                        # source position [grid point]
-    x0: float = (source_pos-1) * dx                                             # source position [m]
+        Nt: int = field(init=False)
+        BonA: float = field(init=False)
+        num_cycles: int = field(init=False)
+        source_pos: int = field(init=False)
 
-    # sensor
-    x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
-    x: float = x_px * dx                                                        # distance between the source and detector [m]
-    x_end: float = (x_px + 20) * dx                                             # end of the grid in the x direction [m]
+        # Grid
+        dx: float = field(init=False)
+        Nx: int = field(init=False)
 
-    detector_pos: int = source_pos + x_px                                       # position of the detector [grid point]
-    x_detector: float = (detector_pos-1) * dx                                   # position of the detector [m]
+        # Medium
+        sound_speed: float = field(init=False)
+        f_max: float = field(init=False)
 
-    # nonlinearity
-    k: float = 2 * pi * source_freq / c0
-    BonA: float = 2 * (sigma / (p0 / (rho0 * c0**2) * k * x) - 1)
-    y: float = 1.0
-    tau: float = 0.0
-    eta: float = 0.0
-    d: float = 0.0
-    
-    # time
-    dt: float = 1 / (round(points_per_wavelength / CFL) * source_freq)
-    t_end: float = round(Nt * dt)
-    # t_end: float = 25e-6
-    # Nt: int = round(t_end / dt)
+        # Source position
+        x0: float = field(init=False)
+        tc: float = field(init=False)
+        sigma_t: float = field(init=False)
+
+        # Sensor
+        x_px: float = field(init=False)
+        x: float = field(init=False)
+        x_end: float = field(init=False)
+        detector_pos: int = field(init=False)
+        x_detector: float = field(init=False)
+
+        # Absorption
+        y: float = field(init=False)
+        tau: float = field(init=False)
+        eta: float = field(init=False)
+        d: float = field(init=False)
+
+        # Nonlinearity coefficient
+        beta: float = field(init=False)
+
+        # Time
+        dt: float = field(init=False)
+        t_end: float = field(init=False)
 
 
-class LinearHomo1D_2:
-    '''based on K-Wave example 'example_na_modelling_nonlinearity.m' '''
-    with open('params.json', 'r') as f:
-        params_json = json.load(f)['LinearHomo1D_2']
+        # parameters
+        self.p0 = params["p0"]
+        self.c0 = params["c0"]
+        self.rho0 = params["rho0"]
+        self.alpha_0_db = params["alpha_0"]
+        self.source_freq = params["source_freq"]
+        self.points_per_wavelength = params["points_per_wavelength"]
+        self.wavelength_separation = params["wavelength_separation"]
+        self.pml_size = params["pml_size"]
+        self.pml_alpha = params["pml_alpha"]
+        self.CFL = params["CFL"]
 
-    # parameters
-    p0: float = params_json['p0']                                              # source pressure [Pa]
-    c0: float = params_json['c0']                                              # sound speed [m/s]
-    rho0: float = params_json['rho0']                                          # density [kg/m^3]
-    alpha_0: float = params_json['alpha_0']                                    # absorption coefficient [dB/(MHz^2 cm)]
-    sigma: float = params_json['sigma']                                        # shock parameter
-    source_freq: float = params_json['source_freq']                            # frequency [Hz]
-    points_per_wavelength: int = params_json['points_per_wavelength']          # number of grid points per wavelength at f0 [grid point]
-    wavelength_separation: int = params_json['wavelength_separation']          # separation (number of waves) between the source and detector
-    pml_size: int = params_json['pml_size']                                    # PML size   
-    pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
-    CFL: float = params_json['CFL']                                            # CFL number        
-    
-    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
-    Nt: int = params_json['Nt']  
-    source_pos: int = params_json['source_pos']                                # source position [grid point]
+        self.Nt = params["Nt"]
+        self.BonA = params["BonA"]
+        self.num_cycles = params["num_cycles"]
+        self.source_pos = params["source_pos"]
 
-    # grid
-    dx: float = c0 / (points_per_wavelength * source_freq) 
-    Nx: int = wavelength_separation * points_per_wavelength + 20               # number of grid points in the x direction (distance + 20) [grid point]
+        # Grid
+        self.dx = self.c0 / (self.points_per_wavelength * self.source_freq)
+        self.Nx = (self.wavelength_separation * self.points_per_wavelength + 20)
 
-    # medium
-    sound_speed: float = c0
-    density: float = rho0
-    alpha_power: int = 2
-    alpha_coeff: float = alpha_0
-    f_max: float = sound_speed / (2 * dx) 
-    
-    # source
-    # source_pos: int = 10                                                        # source position [grid point]
-    x0: float = (source_pos-1) * dx                                             # source position [m]
-    
-    # sensor
-    x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
-    x: float = x_px * dx                                                        # distance between the source and detector [m]
-    x_end: float = (x_px + 20) * dx                                             # end of the grid in the x direction [m]
+        # Medium
+        self.f_max = self.c0 / (2 * self.dx)
 
-    detector_pos: int = source_pos + x_px                                       # position of the detector [grid point]
-    x_detector: float = (detector_pos-1) * dx                                   # position of the detector [m]
+        # Source position
+        self.x0 = (self.source_pos - 1) * self.dx
+        self.tc = 3.0 / self.source_freq
+        self.sigma_t = 1.0 / self.source_freq
 
-    # nonlinearity
-    k: float = 2 * pi * source_freq / c0
-    BonA: float = 2 * (sigma / (p0 / (rho0 * c0**2) * k * x) - 1)
-    tau: float = 0.0
-    eta: float = 0.0
-    d: float = 0.0
-    y: float = 1.0
-    
-    # time
-    dt: float = 1 / (round(points_per_wavelength / CFL) * source_freq)
-    t_end: float = round(Nt * dt)
-    # t_end: float = 25e-6
-    # Nt: int = round(t_end / dt)
+        # Sensor
+        self.x_px = (self.wavelength_separation * self.points_per_wavelength)
+        self.x = self.x_px * self.dx
+        self.x_end = (self.x_px + 20) * self.dx
 
-@dataclass
-class NonlinearHomo1D:
-    '''based on K-Wave example 'example_na_modelling_nonlinearity.m' '''
-    with open('params.json', 'r') as f:
-        params_json = json.load(f)['NonlinearHomo1D']
+        self.detector_pos = self.source_pos + self.x_px
+        self.x_detector = (self.detector_pos - 1) * self.dx
 
-    # parameters
-    p0: float = params_json['p0']                                              # source pressure [Pa]
-    c0: float = params_json['c0']                                              # sound speed [m/s]
-    rho0: float = params_json['rho0']                                          # density [kg/m^3]
-    alpha_0: float = params_json['alpha_0']                                    # absorption coefficient [dB/(MHz^2 cm)]
-    sigma: float = params_json['sigma']                                        # shock parameter
-    source_freq: float = params_json['source_freq']                            # frequency [Hz]
-    points_per_wavelength: int = params_json['points_per_wavelength']          # number of grid points per wavelength at f0 [grid point]
-    wavelength_separation: int = params_json['wavelength_separation']          # separation (number of waves) between the source and detector
-    pml_size: int = params_json['pml_size']                                    # PML size   
-    pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
-    CFL: float = params_json['CFL']                                            # CFL number        
-    
-    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
-    Nt: int = params_json['Nt']    
-    source_pos: int = params_json['source_pos']                                # source position [grid point]
+        # Absorption
+        self.y = 2.0
+        self.alpha_0_neper = 100 * self.alpha_0_db * (1e-6 / (2*np.pi))**self.y / (20 * np.log10(np.exp(1)))
+        self.tau = -2 * self.alpha_0_neper * self.c0
+        self.eta = 0.0
+        self.d = 0.0
 
-    # grid
-    dx: float = c0 / (points_per_wavelength * source_freq)                     # grid point spacing [m]
-    Nx: int = wavelength_separation * points_per_wavelength + 20               # number of grid points in the x direction (distance + 20) [grid point]
+        # Nonlinearity coefficient
+        self.beta = 1 + self.BonA / 2
 
-    # medium
-    sound_speed: float = c0
-    density: float = rho0
-    alpha_power: int = 2
-    alpha_coeff: float = alpha_0
-    f_max: float = sound_speed / (2 * dx) 
-    
-    # source
-    # source_pos: int = 10                                                        # source position [grid point]
-    x0: float = (source_pos-1) * dx                                             # source position [m]
+        # Time
+        self.dt = 1 / (round(self.points_per_wavelength / self.CFL) * self.source_freq)
+        self.t_end = round(self.Nt * self.dt, 10)
 
-    # oscillation
-    num_cycles = 6
 
-    # sensor
-    x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
-    x: float = x_px * dx                                                        # distance between the source and detector [m]
-    x_end: float = (x_px + 20) * dx                                             # end of the grid in the x direction [m]
+def BonA_0() -> WaveParameters:
+    return WaveParameters("BonA_0")
 
-    detector_pos: int = source_pos + x_px                                       # position of the detector [grid point]
-    x_detector: float = (detector_pos-1) * dx                                   # position of the detector [m]
+def BonA_2() -> WaveParameters:
+    return WaveParameters("BonA_2")
 
-    # nonlinearity
-    k: float = 2 * pi * source_freq / c0
-    BonA: float = 2 * (sigma / (p0 / (rho0 * c0**2) * k * x) - 1)
-    y: float = 1.0                                                              # power law exponent
-    tau: float = -2 * alpha_0 * c0**(y-1)
-    eta: float = 2 * alpha_0 * c0**y * tan(pi*y/2)
-    d: float = 0.0                                                              # particle displacement vector
-    
-    # time
-    dt: float = 1 / (round(points_per_wavelength / CFL) * source_freq)
-    t_end: float = round(Nt * dt)
-    # t_end: float = 25e-6
-    # Nt: int = round(t_end / dt)
+def BonA_4() -> WaveParameters:
+    return WaveParameters("BonA_4")
 
-@dataclass
-class NonlinearHomo1D_2:
-    '''based on K-Wave example 'example_na_modelling_nonlinearity.m' '''
-    with open('params.json', 'r') as f:
-        params_json = json.load(f)['NonlinearHomo1D_2']
+def BonA_6() -> WaveParameters:
+    return WaveParameters("BonA_6")
 
-    # parameters
-    p0: float = params_json['p0']                                              # source pressure [Pa]
-    c0: float = params_json['c0']                                              # sound speed [m/s]
-    rho0: float = params_json['rho0']                                          # density [kg/m^3]
-    alpha_0: float = params_json['alpha_0']                                    # absorption coefficient [dB/(MHz^2 cm)]
-    sigma: float = params_json['sigma']                                        # shock parameter
-    source_freq: float = params_json['source_freq']                            # frequency [Hz]
-    points_per_wavelength: int = params_json['points_per_wavelength']          # number of grid points per wavelength at f0 [grid point]
-    wavelength_separation: int = params_json['wavelength_separation']          # separation (number of waves) between the source and detector
-    pml_size: int = params_json['pml_size']                                    # PML size   
-    pml_alpha: float = params_json['pml_alpha']                                # PML absorption coefficient [Np/grid point]
-    CFL: float = params_json['CFL']                                            # CFL number        
-    
-    num_cycles: int = params_json['num_cycles']                                # number of cycles for pulse wave
-    Nt: int = params_json['Nt']    
-    source_pos: int = params_json['source_pos']                                # source position [grid point]
+def BonA_8() -> WaveParameters:
+    return WaveParameters("BonA_8")
 
-    # grid
-    dx: float = c0 / (points_per_wavelength * source_freq)                     # grid point spacing [m]
-    Nx: int = wavelength_separation * points_per_wavelength + 20               # number of grid points in the x direction (distance + 20) [grid point]
+def BonA_10() -> WaveParameters:
+    return WaveParameters("BonA_10")
 
-    # medium
-    sound_speed: float = c0
-    density: float = rho0
-    alpha_power: int = 2
-    alpha_coeff: float = alpha_0
-    f_max: float = sound_speed / (2 * dx) 
-    
-    # source
-    # source_pos: int = 10                                                        # source position [grid point]
-    x0: float = (source_pos-1) * dx                                             # source position [m]
+def BonA_0_with_absorption() -> WaveParameters:
+    return WaveParameters("BonA_0_with_absorption")
 
-    # oscillation
-    num_cycles = 6
+def BonA_2_no_absorption() -> WaveParameters:
+    return WaveParameters("BonA_2_no_absorption")
 
-    # sensor
-    x_px: int = wavelength_separation * points_per_wavelength                   # number of grid points between the source and detector [grid point]
-    x: float = x_px * dx                                                        # distance between the source and detector [m]
-    x_end: float = (x_px + 20) * dx                                             # end of the grid in the x direction [m]
+def BonA_4_no_absorption() -> WaveParameters:
+    return WaveParameters("BonA_4_no_absorption")
 
-    detector_pos: int = source_pos + x_px                                       # position of the detector [grid point]
-    x_detector: float = (detector_pos-1) * dx                                   # position of the detector [m]
+def BonA_6_no_absorption() -> WaveParameters:
+    return WaveParameters("BonA_6_no_absorption")
 
-    # nonlinearity
-    k: float = 2 * pi * source_freq / c0
-    BonA: float = 2 * (sigma / (p0 / (rho0 * c0**2) * k * x) - 1)
-    y: float = 1.0                                                              # power law exponent
-    tau: float = -2 * alpha_0 * c0**(y-1)
-    eta: float = 2 * alpha_0 * c0**y * tan(pi*y/2)
-    d: float = 0.0                                                              # particle displacement vector
-    
-    # time
-    dt: float = 1 / (round(points_per_wavelength / CFL) * source_freq)
-    t_end: float = round(Nt * dt)
-    # t_end: float = 25e-6
-    # Nt: int = round(t_end / dt)
+def BonA_10_no_absorption() -> WaveParameters:
+    return WaveParameters("BonA_10_no_absorption")

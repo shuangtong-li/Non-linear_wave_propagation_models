@@ -98,7 +98,7 @@ for i in range(1, steps):
     loss_test, loss_u_test, loss_rho_test, loss_p_test, rel_u_test, rel_rho_test, rel_p_test = test.compute_boundary_loss_with_l2_test(pinn, N_sample_s, train_times)
     loss_val, loss_u_val, loss_rho_val, loss_p_val, rel_u_val, rel_rho_val, rel_p_val = test.compute_boundary_loss_with_l2_test(pinn, N_sample_s, val_times)
     mse_r1, mse_r2, mse_r3 = test.compute_nonlinear_first_order_pde_residual(pinn, N_sample_pde, x_min=0.0, x_max=test.params.x_end, t_min=0.0, t_max=t_max)
-    mse_r = test.compute_nonlinear_second_order_pde_residual(pinn, N_sample_pde, x_min=0.0, x_max=test.params.x_end, t_min=0.0, t_max=t_max)
+    mse_r = test.compute_nonlinear_second_order_pde_residual_scaled(pinn, N_sample_pde, x_min=0.0, x_max=test.params.x_end, t_min=0.0, t_max=t_max)
 
     idx = i-1
     mse_s_test_history[idx] = loss_test.item()

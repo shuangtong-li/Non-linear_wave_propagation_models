@@ -19,7 +19,7 @@ params = BonA_0()
 test = PINNTrainer(params)
 
 '''setting the path to load/save'''
-config, folder_path = get_path(params=test.params)
+config, folder_path = get_path(params=test.params, index=21)
 
 model_type = config["model_type"]
 pde_formulation = config["pde_formulation"]
@@ -30,8 +30,8 @@ assert pde_formulation == "first_order"
 print("model_type:", model_type)
 
 '''neural network settings'''
-steps = 1_000_001
-interval = 100_000
+steps = 100_001
+interval = 50_000
 
 # steps = 2
 # interval = 1
@@ -51,8 +51,8 @@ phase_pro = 1
 t_min_start_point = 2500
 t_max_start_point = 3000
 t_min_end_point = 2500
-t_max_end_point = 6000
-test_name = f"lambda_{lambda_r1}_{lambda_r2}_{lambda_r3}_phase_{phase_pro}_seed_{random_seed_name}"
+t_max_end_point = 3700
+test_name = f"lambda_{lambda_r1}_{lambda_r2}_{lambda_r3}_phase_{phase_pro}_t_{t_max_end_point}"
 
 
 '''create path'''
@@ -180,10 +180,10 @@ for i in range(start_step+1, final_step):
             f"MSE r3 {mse_r3.mean().item():.4e} \n"
         )
 
-        for check_x_point in [10, 110, 510, 910, 1110, 1510]:
+        for check_x_point in [500, 600, 700, 800]:
             test.solver.plot_pinn_result_against_kwave_first_order(pinn=pinn, step=i, time_sampling_ratio=time_sampling_ratio, t_sampling_min=t_min, t_sampling_max=t_max, check_x_point=check_x_point, save_path=figure_folder_path/f"{test_name}/step_{i}_x_{check_x_point}.png")
-        for check_t_point in [100, 500, 2000, 4000, 6000, 8000]:
-            test.solver.plot_pinn_result_against_kwave_local_fixed_t(pinn=pinn, step=i, check_t_point=check_t_point, save_path=figure_folder_path/f'{test_name}/step_{i}_t_{check_t_point}.png')
+        # for check_t_point in [100, 500, 2000, 4000, 6000, 8000]:
+        #     test.solver.plot_pinn_result_against_kwave_local_fixed_t(pinn=pinn, step=i, check_t_point=check_t_point, save_path=figure_folder_path/f'{test_name}/step_{i}_t_{check_t_point}.png')
 
         test.save_checkpoint(pinn=pinn, optimiser=optimiser, i=i, accumulated_time=current_accumulated_time, path=save_model_folder_path/f"{test_name}/step_{i}.pt")
         torch.save({
