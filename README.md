@@ -1,6 +1,6 @@
 # Physics-Informed Neural Networks for Acoustic Wave Propagation in Biomedical Ultrasound
 
-This repository contains the Python implementation developed for the MSc thesis **"Physics-Informed Neural Networks for Acoustic Wave Propagation in Biomedical Ultrasound"** at the University of Amsterdam.
+This repository contains the Python implementation developed for the MSc thesis **"Physics-Informed Neural Networks for Acoustic Wave Propagation in Biomedical Ultrasound"** at the University of Amsterdam and Centrum Wiskunde & Informatica.
 
 ## 1. Overview
 
