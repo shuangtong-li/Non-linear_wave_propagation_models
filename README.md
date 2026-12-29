@@ -55,7 +55,7 @@ The MATLAB script `gen_1d_kwave_data.m` generates reference data using the k-Wav
 
 ## 4. Experimental Results
 
-The figure shows the PINN predictions compared with the k-Wave reference solutions for different levels of nonlinearity. The prediction accuracy decreases as the degree of nonlinearity increases.
+The figure shows the PINN predictions compared with the k-Wave reference solutions for different levels of nonlinearity ($B/A$). The prediction accuracy decreases as the degree of nonlinearity increases.
 
 
 
