@@ -1,0 +1,38 @@
+{
+    "0": {
+        "model_type": "FCN",
+        "pde_formulation": "supervised_learning"
+    },
+    "1": {
+        "model_type": "FCN",
+        "pde_formulation": "first_order"
+    },
+    "2": {
+        "model_type": "FCN",
+        "pde_formulation": "second_order"
+    },
+    "10": {
+        "model_type": "FFE",
+        "pde_formulation": "supervised_learning"
+    },
+    "11": {
+        "model_type": "FFE",
+        "pde_formulation": "first_order"
+    },
+    "12": {
+        "model_type": "FFE",
+        "pde_formulation": "second_order"
+    },
+    "20": {
+        "model_type": "SIREN",
+        "pde_formulation": "supervised_learning"
+    },
+    "21": {
+        "model_type": "SIREN",
+        "pde_formulation": "first_order"
+    },
+    "22": {
+        "model_type": "SIREN",
+        "pde_formulation": "second_order"
+    }
+}

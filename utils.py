@@ -1812,10 +1812,11 @@ def plot_mse_smooth(mse_test, batch_size, log=None, pos_axvline=None, save_path=
 
     plt.close(fig)
 
-def get_path(params, index=1, load_name=None): 
-    with open(f"config_{index}.json", "r") as f:
-        config = json.load(f)
-    
+def get_path(params, index=1, load_name=None):
+    with open("config.json", "r") as f:
+        configs = json.load(f)
+
+    config = configs[str(index)]
     model_type = config["model_type"]
     pde_formulation = config["pde_formulation"]
 
