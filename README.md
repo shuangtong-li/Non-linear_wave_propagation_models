@@ -29,7 +29,7 @@ The main components of the repository are organised as follows:
 ├── PINN_1d/
 │   ├── model.py
 │   ├── solver.py
-│   └──  trainer.py
+│   └── trainer.py
 │
 ├── config.json
 ├── params.json
