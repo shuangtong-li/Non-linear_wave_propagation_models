@@ -91,9 +91,7 @@ if ~exist(data_dir, 'dir')
     mkdir(data_dir);
 end
 
-%filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_y2.mat', round(BonA), Nt, Nx);
-filename = sprintf('1d_kWave_BonA_4_no_absorption.mat');
-%filename = sprintf('1d_kWave_BonA_0_with_absorption.mat');
+filename = sprintf('1d_kWave_BonA_%d_Nt_%d_Nx_%d_y2.mat', round(BonA), Nt, Nx);
 
 fullpath = fullfile(data_dir, filename);
 
